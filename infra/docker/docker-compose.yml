@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    container_name: mes_postgres
+    environment:
+      POSTGRES_USER: mes
+      POSTGRES_PASSWORD: mes123
+      POSTGRES_DB: mes_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  redis:
+    image: redis:7
+    container_name: mes_redis
+    ports:
+      - "6379:6379"
+volumes:
+  pgdata:
