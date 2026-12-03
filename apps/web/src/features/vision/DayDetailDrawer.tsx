@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Drawer, Segmented, Space, Statistic, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import { fetchDetail } from './ccdApi';
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export default function DayDetailDrawer({ date, initialShift, product, onClose }: Props) {
+  const { t } = useI18n();
   const [shift, setShift] = useState<number>(initialShift ?? 0);
   const [result, setResult] = useState<string>('ALL');
 
@@ -29,32 +31,31 @@ export default function DayDetailDrawer({ date, initialShift, product, onClose }
       onClose={onClose}
       width={760}
       destroyOnHidden
-      title={date ? `Chi tiết ngày ${dayjs(date).format('DD/MM/YYYY')}` : ''}
+      title={date ? t('drawer.title', { d: dayjs(date).format('DD/MM/YYYY') }) : ''}
     >
       <Space style={{ marginBottom: 16 }} wrap>
         <Segmented
           value={shift}
           onChange={(v) => setShift(Number(v))}
           options={[
-            { label: 'Cả ngày', value: 0 },
-            { label: 'Ca 1', value: 1 },
-            { label: 'Ca 2', value: 2 },
-            { label: 'Ca 3', value: 3 },
+            { label: t('drawer.allDay'), value: 0 },
+            { label: t('stats.shift1'), value: 1 },
+            { label: t('stats.shift2'), value: 2 },
           ]}
         />
         <Segmented value={result} onChange={(v) => setResult(String(v))} options={['ALL', 'PASS', 'FAIL']} />
       </Space>
 
       <Space size={32} style={{ marginBottom: 16 }}>
-        <Statistic title="Tổng" value={data.length} />
+        <Statistic title={t('stats.total')} value={data.length} />
         <Statistic title="PASS" value={pass} />
         <Statistic title="FAIL" value={data.length - pass} />
         <Statistic title="Yield" value={data.length ? (pass / data.length) * 100 : 0} precision={2} suffix="%" />
       </Space>
 
-      {error && <Alert type="error" showIcon title={(error as Error).message} style={{ marginBottom: 12 }} />}
+      {error && <Alert type="error" showIcon title={t('drawer.error')} style={{ marginBottom: 12 }} />}
       {data.length >= 2000 && (
-        <Alert type="warning" showIcon title="Chỉ hiển thị 2000 dòng mới nhất, hãy lọc theo ca hoặc kết quả." style={{ marginBottom: 12 }} />
+        <Alert type="warning" showIcon title={t('drawer.limit')} style={{ marginBottom: 12 }} />
       )}
 
       <Table
@@ -65,16 +66,16 @@ export default function DayDetailDrawer({ date, initialShift, product, onClose }
         pagination={{ pageSize: 15 }}
         columns={[
           { title: 'Id', dataIndex: 'Id', width: 70 },
-          { title: 'Giờ', dataIndex: 'UpdatedAt', render: (v: string | null) => (v ? dayjs(v).format('HH:mm:ss') : '') },
-          { title: 'Ca', dataIndex: 'Shift', width: 60 },
-          { title: 'Sản phẩm', dataIndex: 'Product' },
+          { title: t('drawer.colTime'), dataIndex: 'UpdatedAt', render: (v: string | null) => (v ? dayjs(v).format('HH:mm:ss') : '') },
+          { title: t('drawer.colShift'), dataIndex: 'Shift', width: 60 },
+          { title: t('stats.product'), dataIndex: 'Product' },
           { title: 'SN', dataIndex: 'SN' },
           {
-            title: 'Kết quả',
+            title: t('drawer.colResult'),
             dataIndex: 'Result',
             render: (v: string | null) => (v ? <Tag color={v.toUpperCase() === 'PASS' ? 'green' : 'red'}>{v}</Tag> : null),
           },
-          { title: 'Mã lỗi', dataIndex: 'DefectCode' },
+          { title: t('drawer.colDefect'), dataIndex: 'DefectCode' },
         ]}
       />
     </Drawer>

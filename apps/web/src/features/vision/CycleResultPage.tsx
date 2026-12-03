@@ -1,67 +1,133 @@
-import { useQuery } from '@tanstack/react-query';
-import { Card, Input, Select, Space, Table, Tag, Typography } from 'antd';
-import dayjs from 'dayjs';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Card, DatePicker, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { fetchResults } from './ccdApi';
+import { useI18n } from '../../i18n/useI18n';
+import { fetchProducts, fetchSearch } from './ccdApi';
+
+interface Filters {
+  keyword: string;
+  product?: string;
+  result?: string;
+  defectCode: string;
+  range: [Dayjs, Dayjs] | null;
+}
+const EMPTY: Filters = { keyword: '', defectCode: '', range: null };
 
 export default function CycleResultPage() {
-  const [keyword, setKeyword] = useState('');
-  const [result, setResult] = useState<string | undefined>();
+  const { t } = useI18n();
+  const [form, setForm] = useState<Filters>(EMPTY);
+  const [applied, setApplied] = useState<Filters>(EMPTY);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
-  const { data = [], isLoading, error } = useQuery({
-    queryKey: ['cycle-results'],
-    queryFn: () => fetchResults(500),
-    refetchInterval: 5000,
+  const { data: products = [] } = useQuery({ queryKey: ['ccd-products'], queryFn: fetchProducts });
+
+  const { data, isFetching, error } = useQuery({
+    queryKey: ['ccd-search', applied, page, pageSize],
+    queryFn: () =>
+      fetchSearch({
+        keyword: applied.keyword.trim(),
+        product: applied.product,
+        result: applied.result,
+        defectCode: applied.defectCode.trim(),
+        from: applied.range?.[0].format('YYYY-MM-DD'),
+        to: applied.range?.[1].format('YYYY-MM-DD'),
+        page,
+        pageSize,
+      }),
+    placeholderData: keepPreviousData,
   });
 
-  const filtered = data.filter(
-    (r) =>
-      (!result || r.Result === result) &&
-      (!keyword || `${r.Product ?? ''} ${r.SN ?? ''}`.toLowerCase().includes(keyword.toLowerCase())),
-  );
-
-  const pass = data.filter((r) => r.Result === 'PASS').length;
+  const doSearch = () => { setPage(1); setApplied(form); };
+  const doReset = () => { setForm(EMPTY); setApplied(EMPTY); setPage(1); };
+  const set = (patch: Partial<Filters>) => setForm((f) => ({ ...f, ...patch }));
+  const fmt = (n: number) => n.toLocaleString();
 
   return (
     <div>
-      <Typography.Title level={3}>Dữ liệu chi tiết máy CCD</Typography.Title>
+      <Typography.Title level={3}>{t('search.title')}</Typography.Title>
 
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Card size="small">Tổng: <b>{data.length}</b></Card>
-        <Card size="small">PASS: <b>{pass}</b></Card>
-        <Card size="small">FAIL: <b>{data.length - pass}</b></Card>
-        <Card size="small">Yield: <b>{data.length ? ((pass / data.length) * 100).toFixed(1) : 0}%</b></Card>
-      </Space>
+      <Card size="small" style={{ marginBottom: 16 }}>
+        <Space wrap>
+          <Input
+            allowClear
+            style={{ width: 260 }}
+            placeholder={t('search.keywordPh')}
+            prefix={<SearchOutlined />}
+            value={form.keyword}
+            onChange={(e) => set({ keyword: e.target.value })}
+            onPressEnter={doSearch}
+          />
+          <Select
+            allowClear
+            placeholder={t('search.product')}
+            style={{ width: 150 }}
+            value={form.product}
+            onChange={(v) => set({ product: v })}
+            options={products.map((p) => ({ value: p }))}
+          />
+          <Select
+            allowClear
+            placeholder={t('search.result')}
+            style={{ width: 120 }}
+            value={form.result}
+            onChange={(v) => set({ result: v })}
+            options={[{ value: 'PASS' }, { value: 'FAIL' }]}
+          />
+          <Input
+            allowClear
+            style={{ width: 150 }}
+            placeholder={t('search.defectPh')}
+            value={form.defectCode}
+            onChange={(e) => set({ defectCode: e.target.value })}
+            onPressEnter={doSearch}
+          />
+          <DatePicker.RangePicker
+            format="DD/MM/YYYY"
+            value={form.range}
+            onChange={(v) => set({ range: v && v[0] && v[1] ? [v[0], v[1]] : null })}
+          />
+          <Button type="primary" icon={<SearchOutlined />} onClick={doSearch}>{t('search.btnSearch')}</Button>
+          <Button icon={<ReloadOutlined />} onClick={doReset}>{t('search.btnReset')}</Button>
+        </Space>
+      </Card>
 
-      <Space style={{ marginBottom: 16, display: 'flex' }}>
-        <Input.Search placeholder="Tìm theo sản phẩm hoặc SN" allowClear
-          onChange={(e) => setKeyword(e.target.value)} style={{ width: 280 }} />
-        <Select placeholder="Kết quả" allowClear style={{ width: 140 }} onChange={setResult}
-          options={[{ value: 'PASS' }, { value: 'FAIL' }]} />
-      </Space>
+      {error && <Typography.Text type="danger">{t('search.error')}</Typography.Text>}
 
-      {error && <Typography.Text type="danger">{(error as Error).message}</Typography.Text>}
-
-      <Table
-        rowKey="Id"
-        loading={isLoading}
-        dataSource={filtered}
-        pagination={{ pageSize: 20 }}
-        columns={[
-          { title: 'Id', dataIndex: 'Id', width: 70 },
-          { title: 'Sản phẩm', dataIndex: 'Product' },
-          { title: 'SN', dataIndex: 'SN' },
-          {
-            title: 'Kết quả', dataIndex: 'Result',
-            render: (v: string | null) => (v ? <Tag color={v === 'PASS' ? 'green' : 'red'}>{v}</Tag> : null),
-          },
-          { title: 'Mã lỗi', dataIndex: 'DefectCode' },
-          {
-            title: 'Thời gian', dataIndex: 'UpdatedAt',
-            render: (v: string | null) => (v ? dayjs(v).format('DD/MM/YYYY HH:mm:ss') : ''),
-          },
-        ]}
-      />
+      <Card title={t('search.found', { n: fmt(data?.total ?? 0) })}>
+        <Table
+          rowKey="Id"
+          loading={isFetching}
+          dataSource={data?.items ?? []}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            current: page,
+            pageSize,
+            total: data?.total ?? 0,
+            showSizeChanger: true,
+            pageSizeOptions: [20, 50, 100, 200],
+            showTotal: (n) => t('search.rowsTotal', { n: fmt(n) }),
+            onChange: (p, ps) => { setPage(p); setPageSize(ps); },
+          }}
+          columns={[
+            { title: 'Id', dataIndex: 'Id', width: 80 },
+            { title: t('search.colTime'), dataIndex: 'UpdatedAt', render: (v: string | null) => (v ? dayjs(v).format('DD/MM/YYYY HH:mm:ss') : '') },
+            { title: t('search.colProduct'), dataIndex: 'Product' },
+            { title: 'SN', dataIndex: 'SN' },
+            { title: 'SN1', dataIndex: 'SN1' },
+            { title: 'SN2', dataIndex: 'SN2' },
+            { title: 'SN3', dataIndex: 'SN3' },
+            {
+              title: t('search.colResult'),
+              dataIndex: 'Result',
+              render: (v: string | null) => (v ? <Tag color={v.toUpperCase() === 'PASS' ? 'green' : 'red'}>{v}</Tag> : null),
+            },
+            { title: t('search.colDefect'), dataIndex: 'DefectCode' },
+          ]}
+        />
+      </Card>
     </div>
   );
 }

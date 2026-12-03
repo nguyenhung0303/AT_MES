@@ -14,7 +14,32 @@ export class CycleResultController {
   products() {
     return this.service.listProducts();
   }
-
+    @Get('last-updated')
+  lastUpdated() {
+    return this.service.lastUpdatedByProduct();
+  }
+  @Get('search')
+  search(
+    @Query('keyword') keyword?: string,
+    @Query('product') product?: string,
+    @Query('result') result?: string,
+    @Query('defectCode') defectCode?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.service.search({
+      keyword: keyword || undefined,
+      product: product || undefined,
+      result: result || undefined,
+      defectCode: defectCode || undefined,
+      from: from || undefined,
+      to: to || undefined,
+      page: Number(page) || 1,
+      pageSize: Number(pageSize) || 20,
+    });
+  }
   @Get('stats')
   stats(
     @Query('from') from: string,

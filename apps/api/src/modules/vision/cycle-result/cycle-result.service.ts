@@ -71,7 +71,7 @@ export class CycleResultService {
 
     return { summary: summary[0], byProduct, trend, byShift, defects };
   }
-    // Chi tiết các lượt kiểm của 1 ngày làm việc (6h hôm đó đến 6h hôm sau)
+   
     // Chi tiết các lượt kiểm của 1 ngày làm việc (7h30 hôm đó đến 7h30 hôm sau)
   detailByDay(date: string, shift?: number, product?: string, result?: string) {
     const params: (string | number)[] = [date];
@@ -95,6 +95,48 @@ export class CycleResultService {
        FROM ${TABLE} ${where}
        ORDER BY UpdatedAt DESC`,
       params,
+    );
+  }
+    async search(q: {
+    keyword?: string; product?: string; result?: string; defectCode?: string;
+    from?: string; to?: string; page: number; pageSize: number;
+  }) {
+    const params: (string | number)[] = [];
+    const conds: string[] = [];
+    const add = (v: string | number) => { params.push(v); return `@${params.length - 1}`; };
+
+    if (q.keyword) {
+      // escape ký tự đặc biệt của LIKE
+      const p = add(`%${q.keyword.replace(/[\[%_]/g, '[$&]')}%`);
+      conds.push(`(SN LIKE ${p} OR SN1 LIKE ${p} OR SN2 LIKE ${p} OR SN3 LIKE ${p} OR Product LIKE ${p})`);
+    }
+    if (q.product) conds.push(`Product = ${add(q.product)}`);
+    if (q.result === 'PASS' || q.result === 'FAIL') conds.push(`UPPER(Result) = ${add(q.result)}`);
+    if (q.defectCode) conds.push(`DefectCode LIKE ${add(`%${q.defectCode.replace(/[\[%_]/g, '[$&]')}%`)}`);
+    if (q.from) conds.push(`UpdatedAt >= CAST(${add(q.from)} AS date)`);
+    if (q.to) conds.push(`UpdatedAt < DATEADD(DAY, 1, CAST(${add(q.to)} AS date))`);
+
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const pageSize = Math.min(Math.max(q.pageSize || 20, 1), 200);
+    const offset = (Math.max(q.page || 1, 1) - 1) * pageSize;
+
+    const [count, items] = await Promise.all([
+      this.ds.query(`SELECT COUNT(*) AS total FROM ${TABLE} ${where}`, params),
+      this.ds.query(
+        `SELECT Id, Product, SN, SN1, SN2, SN3, Result, DefectCode, UpdatedAt
+         FROM ${TABLE} ${where}
+         ORDER BY UpdatedAt DESC, Id DESC
+         OFFSET ${offset} ROWS FETCH NEXT ${pageSize} ROWS ONLY`,
+        params,
+      ),
+    ]);
+    return { total: count[0].total as number, items };
+  }
+    // Thời điểm kiểm gần nhất của từng sản phẩm (không phụ thuộc khoảng ngày)
+  lastUpdatedByProduct() {
+    return this.ds.query(
+      `SELECT Product AS product, MAX(UpdatedAt) AS lastUpdated
+       FROM ${TABLE} WHERE Product IS NOT NULL GROUP BY Product`,
     );
   }
 }

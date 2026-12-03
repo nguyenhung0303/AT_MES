@@ -5,6 +5,10 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { CycleResultModule } from './modules/vision/cycle-result/cycle-result.module';
 import { MachineModule } from './modules/vision/machine/machine.module';
+import { FilesModule } from './modules/files/files.module';
+import { AuthModule } from './modules/auth/auth.module';
+
+
 
 @Module({
   imports: [
@@ -40,6 +44,8 @@ import { MachineModule } from './modules/vision/machine/machine.module';
 }),
     CycleResultModule,
     MachineModule,
+    FilesModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

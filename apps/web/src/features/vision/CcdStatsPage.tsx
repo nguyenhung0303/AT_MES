@@ -1,20 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Col, DatePicker, Empty, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Badge, Button, Card, Col, DatePicker, Empty, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { EMPTY_STATS, fetchStats, type GroupBy, type Row3 } from './ccdApi';
+import { useI18n } from '../../i18n/useI18n';
+import { EMPTY_STATS, fetchLastUpdated, fetchStats, type GroupBy, type Row3 } from './ccdApi';
 import DayDetailDrawer from './DayDetailDrawer';
 
 const pct = (p: number, t: number) => (t ? (p / t) * 100 : 0);
 const GREEN = '#52c41a';
 const RED = '#f5222d';
 const yieldColor = (y: number) => (y >= 95 ? 'green' : y >= 90 ? 'orange' : 'red');
+const RUNNING_MINUTES = 60; // có dữ liệu trong 60 phút gần nhất = Running
 
 export default function CcdStatsPage() {
+  const { t } = useI18n();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
   const [product, setProduct] = useState<string | undefined>();
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
@@ -23,14 +26,18 @@ export default function CcdStatsPage() {
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
 
-  // Tổng hợp tất cả sản phẩm (dùng cho bảng chọn sản phẩm)
   const { data: overall, isLoading: loadingAll, error: errAll } = useQuery({
     queryKey: ['ccd-stats', from, to, undefined, 'day'],
     queryFn: () => fetchStats(from, to, undefined, 'day'),
     refetchInterval: 10000,
   });
 
-  // Thống kê riêng 1 sản phẩm (chỉ gọi khi đã chọn)
+  const { data: lastMap = {} } = useQuery({
+    queryKey: ['ccd-last-updated'],
+    queryFn: fetchLastUpdated,
+    refetchInterval: 30000,
+  });
+
   const { data: fetched, isLoading, error } = useQuery({
     queryKey: ['ccd-stats', from, to, product, groupBy],
     queryFn: () => fetchStats(from, to, product, groupBy),
@@ -50,9 +57,9 @@ export default function CcdStatsPage() {
         const rows = data.byShift.filter((r) => r.shift === s);
         const total = rows.reduce((a, r) => a + r.total, 0);
         const pass = rows.reduce((a, r) => a + r.pass, 0);
-        return { name: `Ca ${s}`, pass, fail: total - pass, yield: +pct(pass, total).toFixed(2) };
+        return { name: t('stats.shift', { n: s }), pass, fail: total - pass, yield: +pct(pass, total).toFixed(2) };
       }),
-    [data],
+    [data, t],
   );
 
   const dayShift = useMemo(() => {
@@ -95,24 +102,24 @@ export default function CcdStatsPage() {
   if (!product) {
     return (
       <div>
-        <Typography.Title level={3}>Thống kê máy CCD</Typography.Title>
+        <Typography.Title level={3}>{t('stats.title')}</Typography.Title>
         {errAll && <Typography.Text type="danger">{(errAll as Error).message}</Typography.Text>}
 
         <Card size="small" style={{ margin: '12px 0 16px' }}>
           <Space wrap>{rangePicker}</Space>
         </Card>
 
-        <Card title="Chọn sản phẩm để xem biểu đồ và chi tiết">
+        <Card title={t('stats.choose')}>
           <Table
             rowKey="product"
             loading={loadingAll}
             pagination={false}
             dataSource={overall?.byProduct ?? []}
-            locale={{ emptyText: <Empty description="Không có dữ liệu trong khoảng ngày này" /> }}
+            locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
             onRow={(r) => ({ onClick: () => setProduct(r.product), style: { cursor: 'pointer' } })}
             columns={[
-              { title: 'Sản phẩm', dataIndex: 'product', render: (v: string) => <a>{v}</a> },
-              { title: 'Tổng', dataIndex: 'total' },
+              { title: t('stats.product'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
+              { title: t('stats.total'), dataIndex: 'total' },
               { title: 'PASS', dataIndex: 'pass' },
               { title: 'FAIL', dataIndex: 'fail' },
               {
@@ -122,7 +129,25 @@ export default function CcdStatsPage() {
                   return <Tag color={yieldColor(y)}>{y.toFixed(2)}%</Tag>;
                 },
               },
-              { title: '', render: () => <Button type="link" size="small">Xem chi tiết</Button> },
+              {
+                title: t('stats.status'),
+                render: (_, r) => {
+                  const last = lastMap[r.product];
+                  const running = !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
+                  return (
+                    <Badge
+                      status={running ? 'success' : 'error'}
+                      text={running ? t('stats.running') : t('stats.stop')}
+                    />
+                  );
+                },
+              },
+              {
+                title: t('stats.lastUpdate'),
+                render: (_, r) =>
+                  lastMap[r.product] ? dayjs(lastMap[r.product]).format('DD/MM/YYYY HH:mm:ss') : '-',
+              },
+              { title: '', render: () => <Button type="link" size="small">{t('stats.viewDetail')}</Button> },
             ]}
           />
         </Card>
@@ -134,14 +159,14 @@ export default function CcdStatsPage() {
   return (
     <div>
       <Space align="center" style={{ marginBottom: 8 }}>
-        <Button icon={<ArrowLeftOutlined />} onClick={() => setProduct(undefined)}>Quay lại</Button>
+        <Button icon={<ArrowLeftOutlined />} onClick={() => setProduct(undefined)}>{t('stats.back')}</Button>
         <Typography.Title level={3} style={{ margin: 0 }}>
-          Thống kê máy CCD: sản phẩm {product}
+          {t('stats.titleProduct', { p: product })}
         </Typography.Title>
       </Space>
       <div>
         {error && <Typography.Text type="danger">{(error as Error).message}</Typography.Text>}
-        {isLoading && <Typography.Text type="secondary">Đang tải...</Typography.Text>}
+        {isLoading && <Typography.Text type="secondary">{t('stats.loading')}</Typography.Text>}
       </div>
 
       <Card size="small" style={{ margin: '12px 0 16px' }}>
@@ -151,22 +176,22 @@ export default function CcdStatsPage() {
             value={groupBy}
             onChange={(v) => setGroupBy(v as GroupBy)}
             options={[
-              { label: 'Theo ngày', value: 'day' },
-              { label: 'Theo tuần', value: 'week' },
-              { label: 'Theo tháng', value: 'month' },
+              { label: t('stats.byDay'), value: 'day' },
+              { label: t('stats.byWeek'), value: 'week' },
+              { label: t('stats.byMonth'), value: 'month' },
             ]}
           />
         </Space>
       </Card>
 
       <Row gutter={[16, 16]}>
-        <Col xs={12} md={6}><Card><Statistic title="Tổng kiểm" value={s.total} /></Card></Col>
+        <Col xs={12} md={6}><Card><Statistic title={t('stats.totalCheck')} value={s.total} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="PASS" value={s.pass} styles={{ content: { color: GREEN } }} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="FAIL" value={s.fail} styles={{ content: { color: RED } }} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="Yield" value={pct(s.pass, s.total)} precision={2} suffix="%" /></Card></Col>
       </Row>
 
-      <Card title="Xu hướng pass/fail và yield" style={{ marginTop: 16 }}>
+      <Card title={t('stats.trend')} style={{ marginTop: 16 }}>
         <ResponsiveContainer width="100%" height={320}>
           <ComposedChart data={trend}>
             <CartesianGrid strokeDasharray="3 3" />
@@ -184,7 +209,7 @@ export default function CcdStatsPage() {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={12}>
-          <Card title="Theo ca (cộng dồn)">
+          <Card title={t('stats.byShift')}>
             <ResponsiveContainer width="100%" height={260}>
               <ComposedChart data={shiftSummary}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -201,7 +226,7 @@ export default function CcdStatsPage() {
           </Card>
         </Col>
         <Col xs={24} lg={12}>
-          <Card title="Pareto lỗi (DefectCode)">
+          <Card title={t('stats.pareto')}>
             <ResponsiveContainer width="100%" height={260}>
               <ComposedChart data={pareto}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -210,27 +235,27 @@ export default function CcdStatsPage() {
                 <YAxis yAxisId="right" orientation="right" domain={[0, 100]} unit="%" />
                 <Tooltip />
                 <Legend />
-                <Bar yAxisId="left" dataKey="count" name="Số lỗi" fill={RED} />
-                <Line yAxisId="right" type="monotone" dataKey="cumulative" name="Tích lũy %" stroke="#fa8c16" strokeWidth={2} />
+                <Bar yAxisId="left" dataKey="count" name={t('stats.defectCount')} fill={RED} />
+                <Line yAxisId="right" type="monotone" dataKey="cumulative" name={t('stats.cumulative')} stroke="#fa8c16" strokeWidth={2} />
               </ComposedChart>
             </ResponsiveContainer>
           </Card>
         </Col>
       </Row>
 
-      <Card title="Chi tiết ngày x ca (bấm vào ngày hoặc ca để xem từng lượt kiểm)" style={{ marginTop: 16 }}>
+      <Card title={t('stats.dayShift')} style={{ marginTop: 16 }}>
         <Table
           rowKey="date"
           dataSource={dayShift}
           pagination={{ pageSize: 10 }}
           columns={[
             {
-              title: 'Ngày',
+              title: t('stats.colDate'),
               dataIndex: 'date',
               render: (v: string) => <a onClick={() => setDetail({ date: v })}>{dayjs(v).format('DD/MM/YYYY')}</a>,
             },
-            { title: 'Ca 1 (7h30-19h30)', render: (_, r) => shiftCell(r.date, 1, r.s[1]) },
-            { title: 'Ca 2 (19h30-7h30)', render: (_, r) => shiftCell(r.date, 2, r.s[2]) },
+            { title: t('stats.shift1'), render: (_, r) => shiftCell(r.date, 1, r.s[1]) },
+            { title: t('stats.shift2'), render: (_, r) => shiftCell(r.date, 2, r.s[2]) },
           ]}
         />
       </Card>

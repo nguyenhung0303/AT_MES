@@ -1,25 +1,27 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import MainLayout from './layout/MainLayout';
 import DashboardPage from './features/dashboard/DashboardPage';
-import WorkOrderPage from './features/work-orders/WorkOrderPage';
-import ProductPage from './features/master-data/ProductPage';
-import CcdStatsPage from './features/vision/CcdStatsPage.tsx';
+import CcdStatsPage from './features/vision/CcdStatsPage';
 import CycleResultPage from './features/vision/CycleResultPage';
-import ComingSoonPage from './features/placeholder/ComingSoonPage';
+import FilesPage from './features/files/FilesPage';
+import SettingsPage from './features/settings/SettingsPage';
+import LoginPage from './features/auth/LoginPage';
+import RequireAuth from './features/auth/RequireAuth';
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<MainLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/work-orders" element={<WorkOrderPage />} />
-          <Route path="/ccd/stats" element={<CcdStatsPage />} />
-          <Route path="/ccd/results" element={<CycleResultPage />} />
-          <Route path="/screw" element={<ComingSoonPage title="Máy Screw (bắt vít)" />} />
-          <Route path="/check-weight" element={<ComingSoonPage title="Máy Check Weight" />} />
-          <Route path="/master-data/products" element={<ProductPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<RequireAuth />}>
+          <Route element={<MainLayout />}>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/ccd/stats" element={<CcdStatsPage />} />
+            <Route path="/ccd/results" element={<CycleResultPage />} />
+            <Route path="/files" element={<FilesPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
         </Route>
       </Routes>
     </BrowserRouter>
