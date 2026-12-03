@@ -1,0 +1,43 @@
+﻿services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build: ./apps/api
+    restart: unless-stopped
+    depends_on: [postgres]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      DB_SYNC: ${DB_SYNC}
+      VISION_DB_HOST: ${VISION_DB_HOST}
+      VISION_DB_PORT: ${VISION_DB_PORT}
+      VISION_DB_USER: ${VISION_DB_USER}
+      VISION_DB_PASSWORD: ${VISION_DB_PASSWORD}
+      VISION_DB_NAME: ${VISION_DB_NAME}
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - uploads:/app/uploads
+
+  web:
+    build: ./apps/web
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "80:80"
+
+volumes:
+  pgdata:
+  uploads:
