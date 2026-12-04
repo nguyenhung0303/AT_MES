@@ -13,7 +13,7 @@ import DayDetailDrawer from './DayDetailDrawer';
 const pct = (p: number, t: number) => (t ? (p / t) * 100 : 0);
 const GREEN = '#52c41a';
 const RED = '#f5222d';
-const yieldColor = (y: number) => (y >= 95 ? 'green' : y >= 90 ? 'orange' : 'red');
+const yieldColor = (y: number) => (y >= 90 ? 'green' : y >= 80 ? 'orange' : 'red');
 const RUNNING_MINUTES = 60; // có dữ liệu trong 60 phút gần nhất = Running
 const isRunning = (product: string, lastMap: Record<string, string>) => {
   const last = lastMap[product];
