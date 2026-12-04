@@ -15,6 +15,10 @@ const GREEN = '#52c41a';
 const RED = '#f5222d';
 const yieldColor = (y: number) => (y >= 95 ? 'green' : y >= 90 ? 'orange' : 'red');
 const RUNNING_MINUTES = 60; // có dữ liệu trong 60 phút gần nhất = Running
+const isRunning = (product: string, lastMap: Record<string, string>) => {
+  const last = lastMap[product];
+  return !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
+};
 
 export default function CcdStatsPage() {
   const { t } = useI18n();
@@ -37,6 +41,20 @@ export default function CcdStatsPage() {
     queryFn: fetchLastUpdated,
     refetchInterval: 30000,
   });
+  const productRows = overall?.byProduct;
+  const sortedProducts = useMemo(
+    () =>
+      (productRows ?? [])
+        .map((row, index) => ({ row, index }))
+        .sort(
+          (a, b) =>
+            Number(isRunning(b.row.product, lastMap)) -
+              Number(isRunning(a.row.product, lastMap)) ||
+            a.index - b.index,
+        )
+        .map(({ row }) => row),
+    [productRows, lastMap],
+  );
 
   const { data: fetched, isLoading, error } = useQuery({
     queryKey: ['ccd-stats', from, to, product, groupBy],
@@ -114,7 +132,7 @@ export default function CcdStatsPage() {
             rowKey="product"
             loading={loadingAll}
             pagination={false}
-            dataSource={overall?.byProduct ?? []}
+            dataSource={sortedProducts}
             locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
             onRow={(r) => ({ onClick: () => setProduct(r.product), style: { cursor: 'pointer' } })}
             columns={[
@@ -132,8 +150,7 @@ export default function CcdStatsPage() {
               {
                 title: t('stats.status'),
                 render: (_, r) => {
-                  const last = lastMap[r.product];
-                  const running = !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
+                  const running = isRunning(r.product, lastMap);
                   return (
                     <Badge
                       status={running ? 'success' : 'error'}
