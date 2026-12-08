@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, Col, DatePicker, Empty, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
-import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Badge, Button, Card, Col, DatePicker, Empty, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import {
@@ -26,6 +26,7 @@ export default function CcdStatsPage() {
   const [product, setProduct] = useState<string | undefined>();
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [detail, setDetail] = useState<{ date: string; shift?: number } | null>(null);
+  const [keyword, setKeyword] = useState('');
 
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
@@ -41,20 +42,21 @@ export default function CcdStatsPage() {
     queryFn: fetchLastUpdated,
     refetchInterval: 30000,
   });
+
   const productRows = overall?.byProduct;
-  const sortedProducts = useMemo(
-    () =>
-      (productRows ?? [])
-        .map((row, index) => ({ row, index }))
-        .sort(
-          (a, b) =>
-            Number(isRunning(b.row.product, lastMap)) -
-              Number(isRunning(a.row.product, lastMap)) ||
-            a.index - b.index,
-        )
-        .map(({ row }) => row),
-    [productRows, lastMap],
-  );
+  // lọc theo từ khóa, rồi đưa sản phẩm Running lên trước
+  const sortedProducts = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    return (productRows ?? [])
+      .filter((r) => r.product.toLowerCase().includes(kw))
+      .map((row, index) => ({ row, index }))
+      .sort(
+        (a, b) =>
+          Number(isRunning(b.row.product, lastMap)) - Number(isRunning(a.row.product, lastMap)) ||
+          a.index - b.index,
+      )
+      .map(({ row }) => row);
+  }, [productRows, lastMap, keyword]);
 
   const { data: fetched, isLoading, error } = useQuery({
     queryKey: ['ccd-stats', from, to, product, groupBy],
@@ -124,14 +126,24 @@ export default function CcdStatsPage() {
         {errAll && <Typography.Text type="danger">{(errAll as Error).message}</Typography.Text>}
 
         <Card size="small" style={{ margin: '12px 0 16px' }}>
-          <Space wrap>{rangePicker}</Space>
+          <Space wrap>
+            {rangePicker}
+            <Input
+              allowClear
+              style={{ width: 280 }}
+              prefix={<SearchOutlined />}
+              placeholder={t('stats.searchPh')}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+          </Space>
         </Card>
 
         <Card title={t('stats.choose')}>
           <Table
             rowKey="product"
             loading={loadingAll}
-            pagination={false}
+            pagination={{ pageSize: 20, showSizeChanger: false }}
             dataSource={sortedProducts}
             locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
             onRow={(r) => ({ onClick: () => setProduct(r.product), style: { cursor: 'pointer' } })}

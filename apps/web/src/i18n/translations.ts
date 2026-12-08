@@ -19,6 +19,7 @@ const vi = {
   'dash.error': 'Không đọc được danh sách bảng từ CCD_MES',
   'machine.CCD': 'CCD',
   'machine.check_weight': 'Check Weight',
+  'stats.searchPh': 'Tìm sản phẩm...',
 
   'settings.title': 'Cài đặt',
   'settings.language': 'Ngôn ngữ',
@@ -117,6 +118,7 @@ const en: Record<keyof typeof vi, string> = {
   'menu.search': 'Result lookup',
   'menu.files': 'Documents',
   'menu.settings': 'Settings',
+  'stats.searchPh': 'Search product...',
 
   'dash.title': 'Overview',
   'dash.desc': 'Tables read from the CCD_MES database. Each table is one machine type. Click a card to see statistics.',
@@ -241,6 +243,7 @@ const zh: Record<keyof typeof vi, string> = {
   'settings.title': '设置',
   'settings.language': '语言',
   'settings.languageDesc': '选择系统显示语言。选择会保存在此浏览器中。',
+  'stats.searchPh': '搜索产品...',
   'settings.saved': '语言已切换',
   'files.title': '文档文件',
   'files.notePlaceholder': '上传文件的备注（可选）',
