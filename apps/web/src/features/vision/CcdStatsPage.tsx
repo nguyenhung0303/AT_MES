@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, Col, DatePicker, Empty, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -27,6 +27,7 @@ export default function CcdStatsPage() {
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [detail, setDetail] = useState<{ date: string; shift?: number } | null>(null);
   const [keyword, setKeyword] = useState('');
+  const [view, setView] = useState<'list' | 'grid'>('list');
 
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
@@ -57,6 +58,40 @@ export default function CcdStatsPage() {
       )
       .map(({ row }) => row);
   }, [productRows, lastMap, keyword]);
+
+  // 7 ngày gần nhất (cũ -> mới), dùng cho chế độ bảng
+  const gridDays = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => dayjs().subtract(6 - i, 'day').format('YYYY-MM-DD')),
+    [],
+  );
+
+  const gridQueries = useQueries({
+    queries: sortedProducts.map((r) => ({
+      queryKey: ['ccd-grid', r.product, gridDays[0], gridDays[6]],
+      queryFn: () => fetchStats(gridDays[0], gridDays[6], r.product, 'day'),
+      enabled: view === 'grid' && !product,
+      refetchInterval: 30000,
+    })),
+  });
+
+  // product -> (ngày -> {total,pass,fail})
+  const gridData = useMemo(() => {
+    const m = new Map<string, Map<string, Row3>>();
+    sortedProducts.forEach((r, i) => {
+      const days = new Map<string, Row3>();
+      (gridQueries[i]?.data?.byShift ?? []).forEach((x) => {
+        const cur = days.get(x.workDate) ?? { total: 0, pass: 0, fail: 0 };
+        days.set(x.workDate, {
+          total: cur.total + x.total,
+          pass: cur.pass + x.pass,
+          fail: cur.fail + x.fail,
+        });
+      });
+      m.set(r.product, days);
+    });
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortedProducts, gridQueries.map((q) => q.dataUpdatedAt).join(',')]);
 
   const { data: fetched, isLoading, error } = useQuery({
     queryKey: ['ccd-stats', from, to, product, groupBy],
@@ -136,50 +171,102 @@ export default function CcdStatsPage() {
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
+            <Segmented
+              value={view}
+              onChange={(v) => setView(v as 'list' | 'grid')}
+              options={[
+                { label: t('stats.viewList'), value: 'list' },
+                { label: t('stats.viewGrid'), value: 'grid' },
+              ]}
+            />
           </Space>
         </Card>
 
-        <Card title={t('stats.choose')}>
-          <Table
-            rowKey="product"
-            loading={loadingAll}
-            pagination={{ pageSize: 20, showSizeChanger: false }}
-            dataSource={sortedProducts}
-            locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
-            onRow={(r) => ({ onClick: () => setProduct(r.product), style: { cursor: 'pointer' } })}
-            columns={[
-              { title: t('stats.product'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
-              { title: t('stats.total'), dataIndex: 'total' },
-              { title: 'PASS', dataIndex: 'pass' },
-              { title: 'FAIL', dataIndex: 'fail' },
-              {
-                title: 'Yield',
-                render: (_, r) => {
-                  const y = pct(r.pass, r.total);
-                  return <Tag color={yieldColor(y)}>{y.toFixed(2)}%</Tag>;
+        {view === 'list' ? (
+          <Card title={t('stats.choose')}>
+            <Table
+              rowKey="product"
+              loading={loadingAll}
+              pagination={{ pageSize: 20, showSizeChanger: false }}
+              dataSource={sortedProducts}
+              locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
+              onRow={(r) => ({ onClick: () => setProduct(r.product), style: { cursor: 'pointer' } })}
+              columns={[
+                { title: t('stats.product'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
+                { title: t('stats.total'), dataIndex: 'total' },
+                { title: 'PASS', dataIndex: 'pass' },
+                { title: 'FAIL', dataIndex: 'fail' },
+                {
+                  title: 'Yield',
+                  render: (_, r) => {
+                    const y = pct(r.pass, r.total);
+                    return <Tag color={yieldColor(y)}>{y.toFixed(2)}%</Tag>;
+                  },
                 },
-              },
-              {
-                title: t('stats.status'),
-                render: (_, r) => {
-                  const running = isRunning(r.product, lastMap);
-                  return (
-                    <Badge
-                      status={running ? 'success' : 'error'}
-                      text={running ? t('stats.running') : t('stats.stop')}
-                    />
-                  );
+                {
+                  title: t('stats.status'),
+                  render: (_, r) => {
+                    const running = isRunning(r.product, lastMap);
+                    return (
+                      <Badge
+                        status={running ? 'success' : 'error'}
+                        text={running ? t('stats.running') : t('stats.stop')}
+                      />
+                    );
+                  },
                 },
-              },
-              {
-                title: t('stats.lastUpdate'),
-                render: (_, r) =>
-                  lastMap[r.product] ? dayjs(lastMap[r.product]).format('DD/MM/YYYY HH:mm:ss') : '-',
-              },
-              { title: '', render: () => <Button type="link" size="small">{t('stats.viewDetail')}</Button> },
-            ]}
-          />
-        </Card>
+                {
+                  title: t('stats.lastUpdate'),
+                  render: (_, r) =>
+                    lastMap[r.product] ? dayjs(lastMap[r.product]).format('DD/MM/YYYY HH:mm:ss') : '-',
+                },
+                { title: '', render: () => <Button type="link" size="small">{t('stats.viewDetail')}</Button> },
+              ]}
+            />
+          </Card>
+        ) : (
+          <Card title={t('stats.choose')}>
+            <Table
+              rowKey="product"
+              size="small"
+              loading={loadingAll}
+              pagination={{ pageSize: 20, showSizeChanger: false }}
+              dataSource={sortedProducts}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
+              columns={[
+                {
+                  title: t('stats.product'),
+                  dataIndex: 'product',
+                  fixed: 'left',
+                  render: (v: string) => (
+                    <a onClick={() => setProduct(v)}>
+                      <Badge status={isRunning(v, lastMap) ? 'success' : 'error'} /> {v}
+                    </a>
+                  ),
+                },
+                ...gridDays.map((d) => ({
+                  title: dayjs(d).format('DD/MM'),
+                  align: 'center' as const,
+                  render: (_: unknown, r: { product: string }) => {
+                    const c = gridData.get(r.product)?.get(d);
+                    if (!c || !c.total) return <span style={{ color: '#bfbfbf' }}>-</span>;
+                    const y = pct(c.pass, c.total);
+                    return (
+                      <a
+                        onClick={() => { setProduct(r.product); setDetail({ date: d }); }}
+                        style={{ display: 'block', lineHeight: 1.3 }}
+                      >
+                        <Tag color={yieldColor(y)} style={{ marginInlineEnd: 0 }}>{y.toFixed(1)}%</Tag>
+                        <div style={{ fontSize: 12, color: '#64748b' }}>{c.pass}/{c.total}</div>
+                      </a>
+                    );
+                  },
+                })),
+              ]}
+            />
+          </Card>
+        )}
       </div>
     );
   }

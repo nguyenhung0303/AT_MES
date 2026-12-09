@@ -108,9 +108,14 @@ const vi = {
   'stats.running': 'Running',
   'stats.stop': 'Stop',
   'stats.lastUpdate': 'Cập nhật gần nhất',
+   'stats.viewList': 'Danh sách',
+  'stats.viewGrid': 'Bảng 7 ngày',
 };
 
 const en: Record<keyof typeof vi, string> = {
+
+   'stats.viewList': 'List',
+  'stats.viewGrid': '7-day grid',
   'app.title': 'AT MES',
   'app.subtitle': 'Manufacturing Execution System',
 
@@ -223,6 +228,9 @@ const en: Record<keyof typeof vi, string> = {
 const zh: Record<keyof typeof vi, string> = {
   'app.title': 'AT MES',
   'app.subtitle': '生产执行系统',
+
+  'stats.viewList': '列表',
+  'stats.viewGrid': '7天表格',
 
   'menu.dashboard': '总览',
   'menu.search': '结果查询',
