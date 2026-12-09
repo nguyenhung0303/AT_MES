@@ -9,6 +9,9 @@ const vi = {
   'menu.files': 'Tệp tài liệu',
   'menu.settings': 'Cài đặt',
 
+  'stats.fromDate': 'Từ ngày',
+  'stats.toDate': 'Đến ngày',
+
   'dash.title': 'Tổng quan',
   'dash.desc': 'Danh sách bảng đọc từ database CCD_MES. Mỗi bảng tương ứng một loại máy. Bấm vào thẻ để xem thống kê.',
   'dash.rows': 'Số dòng dữ liệu',
@@ -20,6 +23,7 @@ const vi = {
   'machine.CCD': 'CCD',
   'machine.check_weight': 'Check Weight',
   'stats.searchPh': 'Tìm sản phẩm...',
+    'stats.gridLimit': 'Bảng chỉ hiển thị tối đa 31 ngày cuối của khoảng đã chọn.',
 
   'settings.title': 'Cài đặt',
   'settings.language': 'Ngôn ngữ',
@@ -124,6 +128,7 @@ const en: Record<keyof typeof vi, string> = {
   'menu.files': 'Documents',
   'menu.settings': 'Settings',
   'stats.searchPh': 'Search product...',
+    'stats.gridLimit': 'The grid shows at most the last 31 days of the selected range.',
 
   'dash.title': 'Overview',
   'dash.desc': 'Tables read from the CCD_MES database. Each table is one machine type. Click a card to see statistics.',
@@ -135,6 +140,8 @@ const en: Record<keyof typeof vi, string> = {
   'dash.error': 'Cannot read the table list from CCD_MES',
   'machine.CCD': 'CCD',
   'machine.check_weight': 'Check Weight',
+  'stats.fromDate': 'From date',
+  'stats.toDate': 'To date',
 
   'settings.title': 'Settings',
   'settings.language': 'Language',
@@ -236,6 +243,7 @@ const zh: Record<keyof typeof vi, string> = {
   'menu.search': '结果查询',
   'menu.files': '文档文件',
   'menu.settings': '设置',
+    'stats.gridLimit': '表格最多显示所选范围的最后 31 天。',
 
   'dash.title': '总览',
   'dash.desc': '从 CCD_MES 数据库读取的数据表，每个表对应一种设备。点击卡片查看统计。',
@@ -273,6 +281,8 @@ const zh: Record<keyof typeof vi, string> = {
   'files.tooBig': '超过 {max} MB',
   'files.loadError': '无法加载文件列表',
   'files.deleteError': '删除失败',
+  'stats.fromDate': '开始日期',
+  'stats.toDate': '结束日期',
 
     'search.title': '检测结果查询',
   'search.keywordPh': '按 SN 或产品搜索',

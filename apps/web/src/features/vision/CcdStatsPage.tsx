@@ -15,6 +15,7 @@ const GREEN = '#52c41a';
 const RED = '#f5222d';
 const yieldColor = (y: number) => (y >= 90 ? 'green' : y >= 80 ? 'orange' : 'red');
 const RUNNING_MINUTES = 60; // có dữ liệu trong 60 phút gần nhất = Running
+const MAX_GRID_DAYS = 31;
 const isRunning = (product: string, lastMap: Record<string, string>) => {
   const last = lastMap[product];
   return !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
@@ -59,17 +60,18 @@ export default function CcdStatsPage() {
       .map(({ row }) => row);
   }, [productRows, lastMap, keyword]);
 
-  // 7 ngày gần nhất (cũ -> mới), dùng cho chế độ bảng
-  const gridDays = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => dayjs().subtract(6 - i, 'day').format('YYYY-MM-DD')),
-    [],
-  );
+  // các ngày trong khoảng đã chọn (cũ -> mới), tối đa 31 ngày
+  const gridDays = useMemo(() => {
+    const end = range[1].startOf('day');
+    const total = Math.min(end.diff(range[0].startOf('day'), 'day') + 1, MAX_GRID_DAYS);
+    return Array.from({ length: Math.max(total, 1) }, (_, i) => end.subtract(total - 1 - i, 'day').format('YYYY-MM-DD'));
+  }, [range]);
 
   const gridQueries = useQueries({
     queries: sortedProducts.map((r) => ({
-      queryKey: ['ccd-grid', r.product, gridDays[0], gridDays[6]],
-      queryFn: () => fetchStats(gridDays[0], gridDays[6], r.product, 'day'),
-      enabled: view === 'grid' && !product,
+      queryKey: ['ccd-grid', r.product, gridDays[0], gridDays[gridDays.length - 1]],
+      queryFn: () => fetchStats(gridDays[0], gridDays[gridDays.length - 1], r.product, 'day'),
+      enabled: view === 'grid' && !product && gridDays.length > 0,
       refetchInterval: 30000,
     })),
   });
@@ -144,13 +146,26 @@ export default function CcdStatsPage() {
       </a>
     ) : '-';
 
-  const rangePicker = (
-    <DatePicker.RangePicker
-      value={range}
-      allowClear={false}
-      format="DD/MM/YYYY"
-      onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])}
-    />
+   const rangePicker = (
+    <Space size={8}>
+      <DatePicker
+        value={range[0]}
+        allowClear={false}
+        format="DD/MM/YYYY"
+        placeholder={t('stats.fromDate')}
+        disabledDate={(d) => d.isAfter(range[1], 'day')}
+        onChange={(d) => d && setRange([d, range[1]])}
+      />
+      <span>→</span>
+      <DatePicker
+        value={range[1]}
+        allowClear={false}
+        format="DD/MM/YYYY"
+        placeholder={t('stats.toDate')}
+        disabledDate={(d) => d.isBefore(range[0], 'day')}
+        onChange={(d) => d && setRange([range[0], d])}
+      />
+    </Space>
   );
 
   /* ============ Màn 1: chọn sản phẩm ============ */
@@ -173,7 +188,11 @@ export default function CcdStatsPage() {
             />
             <Segmented
               value={view}
-              onChange={(v) => setView(v as 'list' | 'grid')}
+              onChange={(v) => {
+                const next = v as 'list' | 'grid';
+                setView(next);
+                if (next === 'grid') setRange([dayjs().subtract(6, 'day'), dayjs()]);
+              }}
               options={[
                 { label: t('stats.viewList'), value: 'list' },
                 { label: t('stats.viewGrid'), value: 'grid' },
@@ -226,6 +245,11 @@ export default function CcdStatsPage() {
           </Card>
         ) : (
           <Card title={t('stats.choose')}>
+            {range[1].startOf('day').diff(range[0].startOf('day'), 'day') + 1 > MAX_GRID_DAYS && (
+              <Typography.Text type="warning" style={{ display: 'block', marginBottom: 8 }}>
+                {t('stats.gridLimit')}
+              </Typography.Text>
+            )}
             <Table
               rowKey="product"
               size="small"
