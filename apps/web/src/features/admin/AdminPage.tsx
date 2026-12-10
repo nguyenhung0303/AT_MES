@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, EditOutlined, ReloadOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons';
 import {
-  Alert, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Typography, message,
+  Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Typography, message,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -43,6 +43,8 @@ export default function AdminPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<Rec | null>(null);
+  const [delLimit, setDelLimit] = useState<number | null>(null);
+  const [newestFirst, setNewestFirst] = useState(true);
   const [editForm] = Form.useForm();
 
   const { data: products = [] } = useQuery({ queryKey: ['ccd-products'], queryFn: fetchProducts });
@@ -125,13 +127,14 @@ export default function AdminPage() {
   const bulkDelete = async () => {
     if (!applied.range) return message.warning('Hãy chọn khoảng ngày và bấm Tìm kiếm trước khi xóa hàng loạt');
     const filter = Object.fromEntries(filterParams(applied));
+    const limit = delLimit ?? undefined;
     try {
-      const { count } = await call<{ count: number }>(`${API}/records/delete-by-filter`, {
-        method: 'POST', ...json({ filter, dryRun: true }),
+      const { count, total } = await call<{ count: number; total?: number }>(`${API}/records/delete-by-filter`, {
+        method: 'POST', ...json({ filter, dryRun: true, limit, newestFirst }),
       });
       if (!count) return message.info('Không có dòng nào khớp bộ lọc');
       Modal.confirm({
-        title: `Xóa vĩnh viễn ${count.toLocaleString()} dòng?`,
+        title: `Xóa vĩnh viễn ${count.toLocaleString()} dòng${total && total !== count ? ` (trong ${total.toLocaleString()} dòng khớp)` : ''}?`,
         icon: <WarningOutlined />,
         okText: 'Xóa',
         okButtonProps: { danger: true },
@@ -139,10 +142,11 @@ export default function AdminPage() {
         content: `Khoảng ${applied.range![0].format('DD/MM/YYYY')} đến ${applied.range![1].format('DD/MM/YYYY')}` +
           `${applied.product ? `, sản phẩm ${applied.product}` : ', tất cả sản phẩm'}` +
           `${applied.result ? `, kết quả ${applied.result}` : ''}` +
-          `${applied.shift ? `, ca ${applied.shift}` : ''}. Không thể hoàn tác.`,
+          `${applied.shift ? `, ca ${applied.shift}` : ''}` +
+          `${limit ? `, ${newestFirst ? 'mới nhất' : 'cũ nhất'} trước` : ''}. Không thể hoàn tác.`,
         onOk: async () => {
           const r = await call<{ deleted: number }>(`${API}/records/delete-by-filter`, {
-            method: 'POST', ...json({ filter, dryRun: false }),
+            method: 'POST', ...json({ filter, dryRun: false, limit, newestFirst }),
           });
           message.success(`Đã xóa ${r.deleted} dòng`);
           refresh();
@@ -184,7 +188,10 @@ export default function AdminPage() {
                       onChange={(e) => set({ keyword: e.target.value })} onPressEnter={doSearch} />
                     <Button type="primary" icon={<SearchOutlined />} onClick={doSearch}>Tìm kiếm</Button>
                     <Button icon={<ReloadOutlined />} onClick={() => { setForm(EMPTY); setApplied(EMPTY); setPage(1); }}>Xóa lọc</Button>
-                    <Button danger icon={<DeleteOutlined />} onClick={bulkDelete}>Xóa tất cả kết quả lọc</Button>
+                    <InputNumber min={1} placeholder="Số lượng xóa" value={delLimit} onChange={setDelLimit} style={{ width: 130 }} />
+                    <Select value={newestFirst ? 'new' : 'old'} onChange={(v) => setNewestFirst(v === 'new')} style={{ width: 140 }}
+                      options={[{ value: 'new', label: 'Mới nhất trước' }, { value: 'old', label: 'Cũ nhất trước' }]} />
+                    <Button danger icon={<DeleteOutlined />} onClick={bulkDelete}>Xóa kết quả lọc</Button>
                   </Space>
                 </Card>
 

@@ -49,6 +49,8 @@ const vi = {
   'files.tooBig': 'vượt quá {max} MB',
   'files.loadError': 'Không tải được danh sách file',
   'files.deleteError': 'Xóa thất bại',
+   'stats.export': 'Xuất Excel',
+  'stats.exportEmpty': 'Không có dữ liệu để xuất',
 
     'search.title': 'Tra cứu kết quả kiểm tra',
   'search.keywordPh': 'Tìm theo SN hoặc sản phẩm',
@@ -168,6 +170,9 @@ const en: Record<keyof typeof vi, string> = {
   'files.loadError': 'Cannot load the file list',
   'files.deleteError': 'Delete failed',
 
+  'stats.export': 'Export Excel',
+  'stats.exportEmpty': 'No data to export',
+
     'search.title': 'Inspection result lookup',
   'search.keywordPh': 'Search by SN or product',
   'search.product': 'Product',
@@ -255,6 +260,9 @@ const zh: Record<keyof typeof vi, string> = {
   'dash.error': '无法从 CCD_MES 读取数据表列表',
   'machine.CCD': 'CCD',
   'machine.check_weight': 'Check Weight',
+
+  'stats.export': '导出 Excel',
+  'stats.exportEmpty': '没有可导出的数据',
 
   'settings.title': '设置',
   'settings.language': '语言',

@@ -34,10 +34,13 @@ export class AdminController {
 
   @Post('records/delete-by-filter')
   removeByFilter(
-    @Body() body: { filter: Record<string, string>; dryRun?: boolean },
+    @Body() body: { filter: Record<string, string>; dryRun?: boolean; limit?: number; newestFirst?: boolean },
     @Req() req: { user: { sub: string } },
   ) {
-    return this.service.removeByFilter(toFilter(body.filter ?? {}), body.dryRun !== false, req.user.sub);
+    return this.service.removeByFilter(
+      toFilter(body.filter ?? {}), body.dryRun !== false, req.user.sub,
+      body.limit ? Number(body.limit) : undefined, body.newestFirst !== false,
+    );
   }
 
   @Get('audit')

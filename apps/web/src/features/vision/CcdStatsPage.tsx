@@ -9,6 +9,9 @@ import {
 import { useI18n } from '../../i18n/useI18n';
 import { EMPTY_STATS, fetchLastUpdated, fetchStats, type GroupBy, type Row3 } from './ccdApi';
 import DayDetailDrawer from './DayDetailDrawer';
+import * as XLSX from 'xlsx-js-style';
+import { DownloadOutlined } from '@ant-design/icons';
+import { message } from 'antd';
 
 const pct = (p: number, t: number) => (t ? (p / t) * 100 : 0);
 const GREEN = '#52c41a';
@@ -145,6 +148,59 @@ export default function CcdStatsPage() {
         {r.pass}/{r.total} <Tag color={yieldColor(pct(r.pass, r.total))}>{pct(r.pass, r.total).toFixed(1)}%</Tag>
       </a>
     ) : '-';
+  const exportExcel = () => {
+    if (!sortedProducts.length) return message.warning(t('stats.exportEmpty'));
+
+    let rows: Record<string, string | number>[];
+    let sheet: string;
+
+    if (view === 'grid') {
+      sheet = 'Bang theo ngay';
+      rows = sortedProducts.map((r) => {
+        const row: Record<string, string | number> = { [t('stats.product')]: r.product };
+        gridDays.forEach((d) => {
+          const c = gridData.get(r.product)?.get(d);
+          const key = dayjs(d).format('DD/MM/YYYY');
+          row[key] = c?.total ? `${pct(c.pass, c.total).toFixed(2)}%\n${c.pass}/${c.total}` : '';
+        });
+        return row;
+      });
+    } else {
+      sheet = 'Danh sach';
+      rows = sortedProducts.map((r) => ({
+        [t('stats.product')]: r.product,
+        [t('stats.total')]: r.total,
+        PASS: r.pass,
+        FAIL: r.fail,
+        'Yield %': +pct(r.pass, r.total).toFixed(2),
+        [t('stats.status')]: isRunning(r.product, lastMap) ? t('stats.running') : t('stats.stop'),
+        [t('stats.lastUpdate')]: lastMap[r.product]
+          ? dayjs(lastMap[r.product]).format('DD/MM/YYYY HH:mm:ss')
+          : '',
+      }));
+    }
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = Object.keys(rows[0]).map((k) => ({ wch: Math.max(12, k.length + 2) }));
+    if (view === 'grid') {
+      const dayColumns = Object.keys(rows[0]).length - 1;
+      for (let col = 0; col <= dayColumns; col++) {
+        for (let row = 0; row <= rows.length; row++) {
+          const cell = ws[XLSX.utils.encode_cell({ r: row, c: col })];
+          if (cell) {
+            cell.s = {
+              alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+            };
+          }
+        }
+      }
+      ws['!rows'] = [{ hpt: 20 }, ...rows.map(() => ({ hpt: 36 }))];
+    }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, sheet);
+    const days = view === 'grid' ? `${gridDays[0]}_${gridDays[gridDays.length - 1]}` : `${from}_${to}`;
+    XLSX.writeFile(wb, `CCD_${view === 'grid' ? 'bang' : 'danh-sach'}_${days}.xlsx`);
+  };
 
    const rangePicker = (
     <Space size={8}>
@@ -186,6 +242,7 @@ export default function CcdStatsPage() {
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
+            
             <Segmented
               value={view}
               onChange={(v) => {
@@ -197,7 +254,11 @@ export default function CcdStatsPage() {
                 { label: t('stats.viewList'), value: 'list' },
                 { label: t('stats.viewGrid'), value: 'grid' },
               ]}
+              
             />
+            <Button type="primary" icon={<DownloadOutlined />} onClick={exportExcel}>
+  {t('stats.export')}
+</Button>
           </Space>
         </Card>
 

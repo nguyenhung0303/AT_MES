@@ -118,16 +118,23 @@ export class AdminService {
   }
 
   // xóa hàng loạt theo bộ lọc; dryRun = chỉ đếm
-  async removeByFilter(f: Filter, dryRun: boolean, user: string) {
+    async removeByFilter(f: Filter, dryRun: boolean, user: string, limit?: number, newestFirst = true) {
     if (!f.from || !f.to) throw new BadRequestException('Bắt buộc chọn khoảng ngày để xóa hàng loạt');
     const { where, params } = this.build(f);
-    const count = (await this.ds.query(`SELECT COUNT(*) AS n FROM ${TABLE} ${where}`, params))[0].n as number;
-    if (dryRun) return { count };
-    if (count > 0) {
-      await this.ds.query(`DELETE FROM ${TABLE} ${where}`, params);
-      await this.log(user, 'DELETE_BY_FILTER', { filter: f, count });
+    const total = (await this.ds.query(`SELECT COUNT(*) AS n FROM ${TABLE} ${where}`, params))[0].n as number;
+    const n = limit && limit > 0 ? Math.min(limit, total) : total;
+    if (dryRun) return { count: n, total };
+    if (n > 0) {
+      const dir = newestFirst ? 'DESC' : 'ASC';
+      await this.ds.query(
+        `DELETE FROM ${TABLE} WHERE Id IN (
+           SELECT TOP (${Math.floor(n)}) Id FROM ${TABLE} ${where} ORDER BY UpdatedAt ${dir}, Id ${dir}
+         )`,
+        params,
+      );
+      await this.log(user, 'DELETE_BY_FILTER', { filter: f, count: n, limit, newestFirst });
     }
-    return { deleted: count };
+    return { deleted: n };
   }
 
   history(limit = 100) {
