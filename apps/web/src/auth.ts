@@ -12,7 +12,8 @@ export function setSession(token: string, user: string) {
 export function clearSession() {
   try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); } catch { /* bỏ qua */ }
 }
-
+const ADMINS = ['admin_dev'];
+export const isAdmin = () => ADMINS.includes((getUser() ?? '').toLowerCase());
 // fetch tự gắn token; hết hạn/sai token thì đưa về trang đăng nhập
 export async function apiFetch(url: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);

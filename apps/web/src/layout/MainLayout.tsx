@@ -5,9 +5,11 @@ import {
 import { Avatar, Breadcrumb, Dropdown, Layout, Menu, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { clearSession, getUser } from '../auth';
+import { clearSession, getUser, isAdmin } from '../auth';
 import { LANG_LABEL, type Lang } from '../i18n/translations';
 import { useI18n } from '../i18n/useI18n';
+import { SafetyOutlined } from '@ant-design/icons'; 
+
 
 const { Sider, Header, Content } = Layout;
 
@@ -18,12 +20,13 @@ export default function MainLayout() {
   const { t, lang, setLang } = useI18n();
   const user = getUser() ?? '';
 
-  const items = [
-    { key: '/dashboard', icon: <DashboardOutlined />, label: t('menu.dashboard') },
-    { key: '/ccd/results', icon: <SearchOutlined />, label: t('menu.search') },
-    { key: '/files', icon: <FolderOpenOutlined />, label: t('menu.files') },
-    { key: '/settings', icon: <SettingOutlined />, label: t('menu.settings') },
-  ];
+ const items = [
+  { key: '/dashboard', icon: <DashboardOutlined />, label: t('menu.dashboard') },
+  { key: '/ccd/results', icon: <SearchOutlined />, label: t('menu.search') },
+  { key: '/files', icon: <FolderOpenOutlined />, label: t('menu.files') },
+  ...(isAdmin() ? [{ key: '/admin', icon: <SafetyOutlined />, label: 'Quản trị dữ liệu' }] : []),
+  { key: '/settings', icon: <SettingOutlined />, label: t('menu.settings') },
+];
 
   const selectedKey = pathname.startsWith('/ccd/stats') ? '/dashboard' : pathname;
   const current = items.find((i) => i.key === selectedKey);
