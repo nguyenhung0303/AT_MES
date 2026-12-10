@@ -90,7 +90,8 @@ export class CycleResultService {
     }
 
     return this.ds.query(
-      `SELECT TOP 2000 Id, Product, SN, Result, DefectCode, UpdatedAt,
+      `SELECT TOP 2000 Id, Product, SN, Result, DefectCode,
+         CONVERT(varchar(19), UpdatedAt, 120) AS UpdatedAt,
          ${SHIFT_EXPR} AS Shift
        FROM ${TABLE} ${where}
        ORDER BY UpdatedAt DESC`,
@@ -123,7 +124,8 @@ export class CycleResultService {
     const [count, items] = await Promise.all([
       this.ds.query(`SELECT COUNT(*) AS total FROM ${TABLE} ${where}`, params),
       this.ds.query(
-        `SELECT Id, Product, SN, SN1, SN2, SN3, Result, DefectCode, UpdatedAt
+        `SELECT Id, Product, SN, SN1, SN2, SN3, Result, DefectCode,
+                CONVERT(varchar(19), UpdatedAt, 120) AS UpdatedAt
          FROM ${TABLE} ${where}
          ORDER BY UpdatedAt DESC, Id DESC
          OFFSET ${offset} ROWS FETCH NEXT ${pageSize} ROWS ONLY`,
@@ -135,7 +137,7 @@ export class CycleResultService {
     // Thời điểm kiểm gần nhất của từng sản phẩm (không phụ thuộc khoảng ngày)
   lastUpdatedByProduct() {
     return this.ds.query(
-      `SELECT Product AS product, MAX(UpdatedAt) AS lastUpdated
+      `SELECT Product AS product, CONVERT(varchar(19), MAX(UpdatedAt), 120) AS lastUpdated
        FROM ${TABLE} WHERE Product IS NOT NULL GROUP BY Product`,
     );
   }
