@@ -33,9 +33,16 @@ export async function fetchProducts(): Promise<string[]> {
   return ((await res.json()) as { product: string }[]).map((p) => p.product);
 }
 
-export async function fetchStats(from: string, to: string, product: string | undefined, groupBy: GroupBy): Promise<Stats> {
+export async function fetchStats(
+  from: string,
+  to: string,
+  product: string | undefined,
+  groupBy: GroupBy,
+  shift?: number,
+): Promise<Stats> {
   const qs = new URLSearchParams({ from, to, groupBy });
   if (product) qs.set('product', product);
+  if (shift) qs.set('shift', String(shift));
   const res = await apiFetch(`${API}/stats?${qs}`);
   if (!res.ok) throw new Error('Không tải được thống kê');
   return res.json();

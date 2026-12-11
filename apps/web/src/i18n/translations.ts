@@ -116,6 +116,14 @@ const vi = {
   'stats.lastUpdate': 'Cập nhật gần nhất',
    'stats.viewList': 'Danh sách',
   'stats.viewGrid': 'Bảng 7 ngày',
+   'alerts.title': 'Cảnh báo Yield dưới 85%',
+   'alerts.bellLabel': 'Cảnh báo chất lượng',
+   'alerts.empty': 'Không có máy đang chạy nào có Yield dưới 85% trong ca hiện tại.',
+   'alerts.loadError': 'Không tải được dữ liệu cảnh báo.',
+   'alerts.toastTitle': 'Cảnh báo chất lượng mới',
+   'alerts.toastBody': '{items}',
+   'alerts.more': '+{count} sản phẩm khác',
+   'alerts.yield': 'Yield',
 };
 
 const en: Record<keyof typeof vi, string> = {
@@ -235,6 +243,14 @@ const en: Record<keyof typeof vi, string> = {
   'stats.running': 'Running',
   'stats.stop': 'Stop',
   'stats.lastUpdate': 'Last update',
+  'alerts.title': 'Yield below 85%',
+  'alerts.bellLabel': 'Quality alerts',
+  'alerts.empty': 'No running machine has a Yield below 85% in the current shift.',
+  'alerts.loadError': 'Unable to load alert data.',
+  'alerts.toastTitle': 'New quality alert',
+  'alerts.toastBody': '{items}',
+  'alerts.more': '+{count} more products',
+  'alerts.yield': 'Yield',
 };
 
 const zh: Record<keyof typeof vi, string> = {
@@ -354,6 +370,14 @@ const zh: Record<keyof typeof vi, string> = {
   'stats.running': '运行中',
   'stats.stop': '停止',
   'stats.lastUpdate': '最近更新',
+  'alerts.title': '良率低于 85% 的警报',
+  'alerts.bellLabel': '质量警报',
+  'alerts.empty': '当前班次没有运行中且良率低于 85% 的设备。',
+  'alerts.loadError': '无法加载警报数据。',
+  'alerts.toastTitle': '新的质量警报',
+  'alerts.toastBody': '{items}',
+  'alerts.more': '另有 {count} 个产品',
+  'alerts.yield': '良率',
 };
 
 export type TKey = keyof typeof vi;

@@ -46,8 +46,15 @@ export class CycleResultController {
     @Query('to') to: string,
     @Query('product') product?: string,
     @Query('groupBy') groupBy: GroupBy = 'day',
+    @Query('shift') shift?: string,
   ) {
-    return this.service.stats({ from, to, product: product || undefined, groupBy });
+    return this.service.stats({
+      from,
+      to,
+      product: product || undefined,
+      groupBy,
+      shift: shift === '1' || shift === '2' ? Number(shift) : undefined,
+    });
   }
     @Get('detail')
   detail(

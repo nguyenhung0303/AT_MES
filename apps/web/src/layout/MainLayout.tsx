@@ -1,14 +1,17 @@
 import {
-  DashboardOutlined, FolderOpenOutlined, GlobalOutlined, LogoutOutlined,
+  BellOutlined, DashboardOutlined, FolderOpenOutlined, GlobalOutlined, LogoutOutlined,
   SearchOutlined, SettingOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Avatar, Breadcrumb, Dropdown, Layout, Menu, Select, Space, Typography } from 'antd';
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Avatar, Badge, Breadcrumb, Button, Dropdown, Empty, Layout, List, Menu, notification, Popover, Select, Space, Spin, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clearSession, getUser, isAdmin } from '../auth';
 import { LANG_LABEL, type Lang } from '../i18n/translations';
 import { useI18n } from '../i18n/useI18n';
 import { SafetyOutlined } from '@ant-design/icons'; 
+import { fetchLastUpdated, fetchStats } from '../features/vision/ccdApi';
 
 
 const { Sider, Header, Content } = Layout;
@@ -19,6 +22,55 @@ export default function MainLayout() {
   const { pathname } = useLocation();
   const { t, lang, setLang } = useI18n();
   const user = getUser() ?? '';
+  const [now, setNow] = useState(() => dayjs());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(dayjs()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const minutesToday = now.hour() * 60 + now.minute();
+  const currentShift = minutesToday >= 450 && minutesToday < 1170 ? 1 : 2;
+  const workDate = (minutesToday < 450 ? now.subtract(1, 'day') : now).format('YYYY-MM-DD');
+  const { data: shiftStats, isLoading: loadingStats, error: statsError } = useQuery({
+    queryKey: ['quality-alert-stats', workDate, currentShift],
+    queryFn: () => fetchStats(workDate, workDate, undefined, 'day', currentShift),
+    refetchInterval: 30000,
+  });
+  const { data: lastUpdated, isLoading: loadingLastUpdated, error: lastUpdatedError } = useQuery({
+    queryKey: ['ccd-last-updated'],
+    queryFn: fetchLastUpdated,
+    refetchInterval: 30000,
+  });
+  const alerts = useMemo(
+    () =>
+      (shiftStats?.byProduct ?? []).flatMap((row) => {
+        const last = lastUpdated?.[row.product];
+        if (!last || !row.total || now.diff(dayjs(last), 'minute') >= 60) return [];
+        const yieldRate = (row.pass / row.total) * 100;
+        if (yieldRate >= 85) return [];
+        return [{ key: `${workDate}:${currentShift}:${row.product}`, product: row.product, pass: row.pass, total: row.total, yieldRate }];
+      }),
+    [shiftStats?.byProduct, lastUpdated, workDate, currentShift, now],
+  );
+  const [notificationApi, notificationContextHolder] = notification.useNotification();
+  const previousAlerts = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    const currentKeys = new Set(alerts.map((alert) => alert.key));
+    const newlyAlerted = alerts.filter((alert) => !previousAlerts.current?.has(alert.key));
+    previousAlerts.current = currentKeys;
+    if (!newlyAlerted.length) return;
+
+    const items = newlyAlerted
+      .slice(0, 5)
+      .map((alert) => `${alert.product}: ${alert.yieldRate.toFixed(2)}%`)
+      .join(', ');
+    const more = newlyAlerted.length > 5 ? ` ${t('alerts.more', { count: newlyAlerted.length - 5 })}` : '';
+    notificationApi.warning({
+      message: t('alerts.toastTitle'),
+      description: t('alerts.toastBody', { items: `${items}${more}` }),
+      duration: 8,
+    });
+  }, [alerts, notificationApi, t]);
 
  const items = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: t('menu.dashboard') },
@@ -32,6 +84,29 @@ export default function MainLayout() {
   const current = items.find((i) => i.key === selectedKey);
 
   const logout = () => { clearSession(); window.location.href = '/login'; };
+  const alertContent = statsError || lastUpdatedError ? (
+    <Typography.Text type="danger">{t('alerts.loadError')}</Typography.Text>
+  ) : loadingStats || loadingLastUpdated ? (
+    <Spin size="small" />
+  ) : alerts.length ? (
+    <List
+      size="small"
+      dataSource={alerts}
+      renderItem={(alert) => (
+        <List.Item extra={<Typography.Text type="danger">{alert.yieldRate.toFixed(2)}%</Typography.Text>}>
+          <div>
+            <Typography.Text strong>{alert.product}</Typography.Text>
+            <br />
+            <Typography.Text type="secondary">
+              {t('alerts.yield')}: {alert.pass}/{alert.total}
+            </Typography.Text>
+          </div>
+        </List.Item>
+      )}
+    />
+  ) : (
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('alerts.empty')} />
+  );
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -63,8 +138,19 @@ export default function MainLayout() {
             borderBottom: '1px solid #e5e7eb', boxShadow: '0 1px 2px rgba(0,0,0,.03)',
           }}
         >
+          {notificationContextHolder}
           <Typography.Text type="secondary">{t('app.subtitle')}</Typography.Text>
           <Space size={16}>
+            <Popover
+              title={`${t('alerts.title')} - ${t('stats.shift', { n: currentShift })}`}
+              content={alertContent}
+              trigger="click"
+              placement="bottomRight"
+            >
+              <Badge count={alerts.length} overflowCount={99}>
+                <Button type="text" aria-label={t('alerts.bellLabel')} icon={<BellOutlined />} />
+              </Badge>
+            </Popover>
             <Select
               variant="borderless"
               value={lang}

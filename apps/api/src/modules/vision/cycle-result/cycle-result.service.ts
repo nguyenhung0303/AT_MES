@@ -28,12 +28,16 @@ export class CycleResultService {
     );
   }
 
-  async stats(q: { from: string; to: string; product?: string; groupBy: GroupBy }) {
-    const params: string[] = [q.from, q.to];
+  async stats(q: { from: string; to: string; product?: string; groupBy: GroupBy; shift?: number }) {
+    const params: (string | number)[] = [q.from, q.to];
     let where = `WHERE WorkDate >= CAST(@0 AS date) AND WorkDate <= CAST(@1 AS date)`;
+    if (q.shift === 1 || q.shift === 2) {
+      params.push(q.shift);
+      where += ` AND Shift = @${params.length - 1}`;
+    }
     if (q.product) {
       params.push(q.product);
-      where += ` AND Product = @2`;
+      where += ` AND Product = @${params.length - 1}`;
     }
 
      const base = `WITH b AS (
