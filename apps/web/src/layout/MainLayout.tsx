@@ -28,11 +28,10 @@ export default function MainLayout() {
     return () => window.clearInterval(timer);
   }, []);
   const minutesToday = now.hour() * 60 + now.minute();
-  const currentShift = minutesToday >= 450 && minutesToday < 1170 ? 1 : 2;
   const workDate = (minutesToday < 450 ? now.subtract(1, 'day') : now).format('YYYY-MM-DD');
-  const { data: shiftStats, isLoading: loadingStats, error: statsError } = useQuery({
-    queryKey: ['quality-alert-stats', workDate, currentShift],
-    queryFn: () => fetchStats(workDate, workDate, undefined, 'day', currentShift),
+  const { data: dailyStats, isLoading: loadingStats, error: statsError } = useQuery({
+    queryKey: ['quality-alert-stats', workDate],
+    queryFn: () => fetchStats(workDate, workDate, undefined, 'day'),
     refetchInterval: 30000,
   });
   const { data: lastUpdated, isLoading: loadingLastUpdated, error: lastUpdatedError } = useQuery({
@@ -42,14 +41,14 @@ export default function MainLayout() {
   });
   const alerts = useMemo(
     () =>
-      (shiftStats?.byProduct ?? []).flatMap((row) => {
+      (dailyStats?.byProduct ?? []).flatMap((row) => {
         const last = lastUpdated?.[row.product];
         if (!last || !row.total || now.diff(dayjs(last), 'minute') >= 60) return [];
         const yieldRate = (row.pass / row.total) * 100;
         if (yieldRate >= 85) return [];
-        return [{ key: `${workDate}:${currentShift}:${row.product}`, product: row.product, pass: row.pass, total: row.total, yieldRate }];
+        return [{ key: `${workDate}:${row.product}`, product: row.product, pass: row.pass, total: row.total, yieldRate }];
       }),
-    [shiftStats?.byProduct, lastUpdated, workDate, currentShift, now],
+    [dailyStats?.byProduct, lastUpdated, workDate, now],
   );
   const [notificationApi, notificationContextHolder] = notification.useNotification();
   const previousAlerts = useRef<Set<string> | null>(null);
@@ -142,7 +141,7 @@ export default function MainLayout() {
           <Typography.Text type="secondary">{t('app.subtitle')}</Typography.Text>
           <Space size={16}>
             <Popover
-              title={`${t('alerts.title')} - ${t('stats.shift', { n: currentShift })}`}
+              title={`${t('alerts.title')} - ${t('alerts.currentDay')}`}
               content={alertContent}
               trigger="click"
               placement="bottomRight"

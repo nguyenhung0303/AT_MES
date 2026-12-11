@@ -2,7 +2,8 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, Col, DatePicker, Empty, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -19,6 +20,69 @@ const RED = '#f5222d';
 const yieldColor = (y: number) => (y >= 90 ? 'green' : y >= 80 ? 'orange' : 'red');
 const RUNNING_MINUTES = 60; // có dữ liệu trong 60 phút gần nhất = Running
 const MAX_GRID_DAYS = 31;
+const LIST_STATE_KEY = 'ccd.stats.list-state';
+type StatsView = 'list' | 'grid';
+type RangeMode = 'last7' | 'fixed';
+
+interface StatsListState {
+  range: [Dayjs, Dayjs];
+  keyword: string;
+  view: StatsView;
+  page: number;
+  rangeMode: RangeMode;
+}
+
+function restoreListState(): StatsListState {
+  const defaults: StatsListState = {
+    range: [dayjs().subtract(29, 'day'), dayjs()],
+    keyword: '',
+    view: 'list',
+    page: 1,
+    rangeMode: 'fixed',
+  };
+  try {
+    const stored = sessionStorage.getItem(LIST_STATE_KEY);
+    if (!stored) return defaults;
+
+    const saved = JSON.parse(stored) as {
+      from?: unknown;
+      to?: unknown;
+      keyword?: unknown;
+      view?: unknown;
+      page?: unknown;
+      rangeMode?: unknown;
+    };
+    const from = typeof saved.from === 'string' ? dayjs(saved.from) : defaults.range[0];
+    const to = typeof saved.to === 'string' ? dayjs(saved.to) : defaults.range[1];
+    const savedView = saved.view === 'grid' ? 'grid' : 'list';
+    const isLegacyLast7 =
+      saved.rangeMode === undefined &&
+      savedView === 'grid' &&
+      from.isValid() &&
+      to.isValid() &&
+      to.startOf('day').diff(from.startOf('day'), 'day') === 6;
+    const rangeMode: RangeMode =
+      saved.rangeMode === 'last7' || isLegacyLast7 ? 'last7' : 'fixed';
+    const range: [Dayjs, Dayjs] =
+      rangeMode === 'last7'
+        ? [dayjs().subtract(6, 'day'), dayjs()]
+        : from.isValid() && to.isValid() && !from.isAfter(to, 'day')
+          ? [from, to]
+          : defaults.range;
+
+    return {
+      range,
+      keyword: typeof saved.keyword === 'string' ? saved.keyword : defaults.keyword,
+      view: savedView,
+      page: typeof saved.page === 'number' && Number.isInteger(saved.page) && saved.page > 0 ? saved.page : 1,
+      rangeMode,
+    };
+  } catch (error) {
+    console.error('Could not restore CCD statistics list state.', error);
+    return defaults;
+  }
+}
+
 const isRunning = (product: string, lastMap: Record<string, string>) => {
   const last = lastMap[product];
   return !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
@@ -26,12 +90,50 @@ const isRunning = (product: string, lastMap: Record<string, string>) => {
 
 export default function CcdStatsPage() {
   const { t } = useI18n();
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
-  const [product, setProduct] = useState<string | undefined>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const product = searchParams.get('product') || undefined;
+  const [savedListState] = useState(restoreListState);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(savedListState.range);
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [detail, setDetail] = useState<{ date: string; shift?: number } | null>(null);
-  const [keyword, setKeyword] = useState('');
-  const [view, setView] = useState<'list' | 'grid'>('list');
+  const [keyword, setKeyword] = useState(savedListState.keyword);
+  const [view, setView] = useState<StatsView>(savedListState.view);
+  const [tablePage, setTablePage] = useState(savedListState.page);
+  const [rangeMode, setRangeMode] = useState<RangeMode>(savedListState.rangeMode);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        LIST_STATE_KEY,
+        JSON.stringify({
+          from: range[0].format('YYYY-MM-DD'),
+          to: range[1].format('YYYY-MM-DD'),
+          keyword,
+          view,
+          page: tablePage,
+          rangeMode,
+        }),
+      );
+    } catch (error) {
+      console.error('Could not save CCD statistics list state.', error);
+    }
+  }, [range, keyword, view, tablePage, rangeMode]);
+
+  useEffect(() => {
+    if (!product) setDetail(null);
+  }, [product]);
+
+  const openProduct = (selectedProduct: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('product', selectedProduct);
+    setSearchParams(next);
+  };
+
+  const returnToList = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('product');
+    setSearchParams(next, { replace: true });
+  };
 
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
@@ -210,7 +312,12 @@ export default function CcdStatsPage() {
         format="DD/MM/YYYY"
         placeholder={t('stats.fromDate')}
         disabledDate={(d) => d.isAfter(range[1], 'day')}
-        onChange={(d) => d && setRange([d, range[1]])}
+        onChange={(d) => {
+          if (!d) return;
+          setRange([d, range[1]]);
+          setRangeMode('fixed');
+          setTablePage(1);
+        }}
       />
       <span>→</span>
       <DatePicker
@@ -219,7 +326,12 @@ export default function CcdStatsPage() {
         format="DD/MM/YYYY"
         placeholder={t('stats.toDate')}
         disabledDate={(d) => d.isBefore(range[0], 'day')}
-        onChange={(d) => d && setRange([range[0], d])}
+        onChange={(d) => {
+          if (!d) return;
+          setRange([range[0], d]);
+          setRangeMode('fixed');
+          setTablePage(1);
+        }}
       />
     </Space>
   );
@@ -240,7 +352,10 @@ export default function CcdStatsPage() {
               prefix={<SearchOutlined />}
               placeholder={t('stats.searchPh')}
               value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={(e) => {
+                setKeyword(e.target.value);
+                setTablePage(1);
+              }}
             />
             
             <Segmented
@@ -248,7 +363,11 @@ export default function CcdStatsPage() {
               onChange={(v) => {
                 const next = v as 'list' | 'grid';
                 setView(next);
-                if (next === 'grid') setRange([dayjs().subtract(6, 'day'), dayjs()]);
+                setTablePage(1);
+                if (next === 'grid') {
+                  setRange([dayjs().subtract(6, 'day'), dayjs()]);
+                  setRangeMode('last7');
+                }
               }}
               options={[
                 { label: t('stats.viewList'), value: 'list' },
@@ -267,10 +386,15 @@ export default function CcdStatsPage() {
             <Table
               rowKey="product"
               loading={loadingAll}
-              pagination={{ pageSize: 20, showSizeChanger: false }}
+              pagination={{
+                current: tablePage,
+                pageSize: 20,
+                showSizeChanger: false,
+                onChange: (page) => setTablePage(page),
+              }}
               dataSource={sortedProducts}
               locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
-              onRow={(r) => ({ onClick: () => setProduct(r.product), style: { cursor: 'pointer' } })}
+              onRow={(r) => ({ onClick: () => openProduct(r.product), style: { cursor: 'pointer' } })}
               columns={[
                 { title: t('stats.product'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
                 { title: t('stats.total'), dataIndex: 'total' },
@@ -315,7 +439,12 @@ export default function CcdStatsPage() {
               rowKey="product"
               size="small"
               loading={loadingAll}
-              pagination={{ pageSize: 20, showSizeChanger: false }}
+              pagination={{
+                current: tablePage,
+                pageSize: 20,
+                showSizeChanger: false,
+                onChange: (page) => setTablePage(page),
+              }}
               dataSource={sortedProducts}
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
@@ -325,7 +454,7 @@ export default function CcdStatsPage() {
                   dataIndex: 'product',
                   fixed: 'left',
                   render: (v: string) => (
-                    <a onClick={() => setProduct(v)}>
+                    <a onClick={() => openProduct(v)}>
                       <Badge status={isRunning(v, lastMap) ? 'success' : 'error'} /> {v}
                     </a>
                   ),
@@ -339,7 +468,7 @@ export default function CcdStatsPage() {
                     const y = pct(c.pass, c.total);
                     return (
                       <a
-                        onClick={() => { setProduct(r.product); setDetail({ date: d }); }}
+                        onClick={() => { openProduct(r.product); setDetail({ date: d }); }}
                         style={{ display: 'block', lineHeight: 1.3 }}
                       >
                         <Tag color={yieldColor(y)} style={{ marginInlineEnd: 0 }}>{y.toFixed(1)}%</Tag>
@@ -360,7 +489,7 @@ export default function CcdStatsPage() {
   return (
     <div>
       <Space align="center" style={{ marginBottom: 8 }}>
-        <Button icon={<ArrowLeftOutlined />} onClick={() => setProduct(undefined)}>{t('stats.back')}</Button>
+        <Button icon={<ArrowLeftOutlined />} onClick={returnToList}>{t('stats.back')}</Button>
         <Typography.Title level={3} style={{ margin: 0 }}>
           {t('stats.titleProduct', { p: product })}
         </Typography.Title>

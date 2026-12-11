@@ -38,11 +38,9 @@ export async function fetchStats(
   to: string,
   product: string | undefined,
   groupBy: GroupBy,
-  shift?: number,
 ): Promise<Stats> {
   const qs = new URLSearchParams({ from, to, groupBy });
   if (product) qs.set('product', product);
-  if (shift) qs.set('shift', String(shift));
   const res = await apiFetch(`${API}/stats?${qs}`);
   if (!res.ok) throw new Error('Không tải được thống kê');
   return res.json();
