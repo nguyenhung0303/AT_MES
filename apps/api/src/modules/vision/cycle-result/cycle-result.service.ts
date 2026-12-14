@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { CycleResult } from './cycle-result.entity';
+import { ProductModelMapping } from '../../admin/product-model-mapping.entity';
+import { ProductStationMapping } from '../../admin/product-station-mapping.entity';
 
 export type GroupBy = 'day' | 'week' | 'month';
 
@@ -16,7 +18,17 @@ export class CycleResultService {
   constructor(
     @InjectRepository(CycleResult, 'vision') private repo: Repository<CycleResult>,
     @InjectDataSource('vision') private ds: DataSource,
+    @InjectRepository(ProductModelMapping) private productMappings: Repository<ProductModelMapping>,
+    @InjectRepository(ProductStationMapping) private stationMappings: Repository<ProductStationMapping>,
   ) {}
+
+  listProductMappings() {
+    return this.productMappings.find({ order: { createdAt: 'ASC', id: 'ASC' } });
+  }
+
+  listStationMappings() {
+    return this.stationMappings.find({ order: { createdAt: 'ASC', id: 'ASC' } });
+  }
 
   findLatest(limit = 50) {
     return this.repo.find({ order: { UpdatedAt: 'DESC' }, take: limit });

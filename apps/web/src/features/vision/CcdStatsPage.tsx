@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, Col, DatePicker, Empty, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Badge, Button, Card, Col, DatePicker, Empty, Input, Pagination, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +8,17 @@ import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { useI18n } from '../../i18n/useI18n';
-import { EMPTY_STATS, fetchLastUpdated, fetchStats, type GroupBy, type Row3 } from './ccdApi';
+import {
+  EMPTY_STATS,
+  fetchLastUpdated,
+  fetchProductMappings,
+  fetchStationMappings,
+  fetchStats,
+  type GroupBy,
+  type ProductModelMapping,
+  type ProductStationMapping,
+  type Row3,
+} from './ccdApi';
 import DayDetailDrawer from './DayDetailDrawer';
 import * as XLSX from 'xlsx-js-style';
 import { DownloadOutlined } from '@ant-design/icons';
@@ -87,6 +97,26 @@ const isRunning = (product: string, lastMap: Record<string, string>) => {
   const last = lastMap[product];
   return !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
 };
+const stationStatus = (product: string, mappings: ProductStationMapping[]) => {
+  const model = product.toLowerCase();
+  const mapping = mappings.find((item) => model.includes(item.matchText.toLowerCase()));
+  if (mapping) return mapping.stationName;
+
+  const suffix = product.match(/(ATL|CCD|VI)(\d*)$/i);
+  if (!suffix) return '-';
+  const station = suffix[1].toUpperCase();
+  return station === 'ATL' ? `AutoLink${suffix[2]}` : `${station}${suffix[2]}`;
+};
+const displayProduct = (model: string, mappings: ProductModelMapping[]) => {
+  const match = mappings.find((mapping) => model.toLowerCase().includes(mapping.matchText.toLowerCase()));
+  return match?.productName ?? model;
+};
+const groupRowSpan = <T,>(rows: T[], index: number, getValue: (row: T) => string) => {
+  if (index > 0 && getValue(rows[index]) === getValue(rows[index - 1])) return 0;
+  let span = 1;
+  while (index + span < rows.length && getValue(rows[index + span]) === getValue(rows[index])) span++;
+  return span;
+};
 
 export default function CcdStatsPage() {
   const { t } = useI18n();
@@ -149,21 +179,69 @@ export default function CcdStatsPage() {
     queryFn: fetchLastUpdated,
     refetchInterval: 30000,
   });
+  const {
+    data: productMappings = [],
+    isFetching: loadingProductMappings,
+    error: productMappingsError,
+  } = useQuery({
+    queryKey: ['ccd-product-mappings'],
+    queryFn: fetchProductMappings,
+  });
+  const orderedProductMappings = useMemo(
+    () => [...productMappings].sort((a, b) => b.matchText.length - a.matchText.length),
+    [productMappings],
+  );
+  const {
+    data: stationMappings = [],
+    isFetching: loadingStationMappings,
+    error: stationMappingsError,
+  } = useQuery({
+    queryKey: ['ccd-station-mappings'],
+    queryFn: fetchStationMappings,
+  });
+  const orderedStationMappings = useMemo(
+    () => [...stationMappings].sort((a, b) => b.matchText.length - a.matchText.length),
+    [stationMappings],
+  );
 
   const productRows = overall?.byProduct;
-  // lọc theo từ khóa, rồi đưa sản phẩm Running lên trước
+  // Keep models with the same displayed Product and Station together.
   const sortedProducts = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
     return (productRows ?? [])
       .filter((r) => r.product.toLowerCase().includes(kw))
       .map((row, index) => ({ row, index }))
       .sort(
-        (a, b) =>
-          Number(isRunning(b.row.product, lastMap)) - Number(isRunning(a.row.product, lastMap)) ||
-          a.index - b.index,
+        (a, b) => {
+          const productOrder = displayProduct(a.row.product, orderedProductMappings).localeCompare(
+            displayProduct(b.row.product, orderedProductMappings),
+            undefined,
+            { sensitivity: 'base' },
+          );
+          if (productOrder) return productOrder;
+
+          const stationOrder = stationStatus(a.row.product, orderedStationMappings).localeCompare(
+            stationStatus(b.row.product, orderedStationMappings),
+            undefined,
+            { sensitivity: 'base' },
+          );
+          if (stationOrder) return stationOrder;
+
+          return (
+            Number(isRunning(b.row.product, lastMap)) - Number(isRunning(a.row.product, lastMap)) ||
+            a.index - b.index
+          );
+        },
       )
       .map(({ row }) => row);
-  }, [productRows, lastMap, keyword]);
+  }, [productRows, lastMap, keyword, orderedProductMappings, orderedStationMappings]);
+  const pageSize = 20;
+  const pageCount = Math.max(1, Math.ceil(sortedProducts.length / pageSize));
+  const currentPage = Math.min(tablePage, pageCount);
+  const pageProducts = useMemo(
+    () => sortedProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [sortedProducts, currentPage],
+  );
 
   // các ngày trong khoảng đã chọn (cũ -> mới), tối đa 31 ngày
   const gridDays = useMemo(() => {
@@ -259,7 +337,11 @@ export default function CcdStatsPage() {
     if (view === 'grid') {
       sheet = 'Bang theo ngay';
       rows = sortedProducts.map((r) => {
-        const row: Record<string, string | number> = { [t('stats.product')]: r.product };
+        const row: Record<string, string | number> = {
+          [t('stats.product')]: displayProduct(r.product, orderedProductMappings),
+          [t('stats.model')]: r.product,
+          [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings),
+        };
         gridDays.forEach((d) => {
           const c = gridData.get(r.product)?.get(d);
           const key = dayjs(d).format('DD/MM/YYYY');
@@ -270,7 +352,9 @@ export default function CcdStatsPage() {
     } else {
       sheet = 'Danh sach';
       rows = sortedProducts.map((r) => ({
-        [t('stats.product')]: r.product,
+        [t('stats.product')]: displayProduct(r.product, orderedProductMappings),
+        [t('stats.model')]: r.product,
+        [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings),
         [t('stats.total')]: r.total,
         PASS: r.pass,
         FAIL: r.fail,
@@ -284,6 +368,25 @@ export default function CcdStatsPage() {
 
     const ws = XLSX.utils.json_to_sheet(rows);
     ws['!cols'] = Object.keys(rows[0]).map((k) => ({ wch: Math.max(12, k.length + 2) }));
+    const merges: { s: { r: number; c: number }; e: { r: number; c: number } }[] = [];
+    const mergeRepeatedColumn = (column: number, getValue: (row: (typeof sortedProducts)[number]) => string) => {
+      let start = 0;
+      while (start < sortedProducts.length) {
+        let end = start + 1;
+        const value = getValue(sortedProducts[start]);
+        while (end < sortedProducts.length && getValue(sortedProducts[end]) === value) end++;
+        if (end - start > 1) {
+          merges.push({ s: { r: start + 1, c: column }, e: { r: end, c: column } });
+        }
+        start = end;
+      }
+    };
+    mergeRepeatedColumn(0, (row) => displayProduct(row.product, orderedProductMappings));
+    mergeRepeatedColumn(2, (row) => stationStatus(row.product, orderedStationMappings));
+    if (view === 'list') {
+      mergeRepeatedColumn(7, (row) => (isRunning(row.product, lastMap) ? t('stats.running') : t('stats.stop')));
+    }
+    ws['!merges'] = merges;
     if (view === 'grid') {
       const dayColumns = Object.keys(rows[0]).length - 1;
       for (let col = 0; col <= dayColumns; col++) {
@@ -375,28 +478,66 @@ export default function CcdStatsPage() {
               ]}
               
             />
-            <Button type="primary" icon={<DownloadOutlined />} onClick={exportExcel}>
-  {t('stats.export')}
-</Button>
+            <Button
+              type="primary"
+              icon={<DownloadOutlined />}
+              onClick={exportExcel}
+              disabled={
+                loadingProductMappings ||
+                loadingStationMappings ||
+                !!productMappingsError ||
+                !!stationMappingsError
+              }
+            >
+              {t('stats.export')}
+            </Button>
           </Space>
         </Card>
+        {productMappingsError && (
+          <Typography.Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
+            {(productMappingsError as Error).message}
+          </Typography.Text>
+        )}
+        {stationMappingsError && (
+          <Typography.Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
+            {(stationMappingsError as Error).message}
+          </Typography.Text>
+        )}
 
         {view === 'list' ? (
           <Card title={t('stats.choose')}>
             <Table
               rowKey="product"
               loading={loadingAll}
-              pagination={{
-                current: tablePage,
-                pageSize: 20,
-                showSizeChanger: false,
-                onChange: (page) => setTablePage(page),
-              }}
-              dataSource={sortedProducts}
+              pagination={false}
+              dataSource={pageProducts}
               locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
               onRow={(r) => ({ onClick: () => openProduct(r.product), style: { cursor: 'pointer' } })}
               columns={[
-                { title: t('stats.product'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
+                {
+                  title: t('stats.product'),
+                  render: (_: unknown, r: { product: string }) => displayProduct(r.product, orderedProductMappings),
+                  onCell: (_record, index) => ({
+                    rowSpan: groupRowSpan(
+                      pageProducts,
+                      index ?? 0,
+                      (item) => displayProduct(item.product, orderedProductMappings),
+                    ),
+                  }),
+                },
+                { title: t('stats.model'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
+                {
+                  title: t('stats.stationStatus'),
+                  render: (_: unknown, r: Row3 & { product: string }) =>
+                    stationStatus(r.product, orderedStationMappings),
+                  onCell: (_record, index) => ({
+                    rowSpan: groupRowSpan(
+                      pageProducts,
+                      index ?? 0,
+                      (item) => stationStatus(item.product, orderedStationMappings),
+                    ),
+                  }),
+                },
                 { title: t('stats.total'), dataIndex: 'total' },
                 { title: 'PASS', dataIndex: 'pass' },
                 { title: 'FAIL', dataIndex: 'fail' },
@@ -418,6 +559,13 @@ export default function CcdStatsPage() {
                       />
                     );
                   },
+                  onCell: (_record, index) => ({
+                    rowSpan: groupRowSpan(
+                      pageProducts,
+                      index ?? 0,
+                      (item) => (isRunning(item.product, lastMap) ? t('stats.running') : t('stats.stop')),
+                    ),
+                  }),
                 },
                 {
                   title: t('stats.lastUpdate'),
@@ -427,6 +575,15 @@ export default function CcdStatsPage() {
                 { title: '', render: () => <Button type="link" size="small">{t('stats.viewDetail')}</Button> },
               ]}
             />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+              <Pagination
+                current={currentPage}
+                pageSize={pageSize}
+                total={sortedProducts.length}
+                showSizeChanger={false}
+                onChange={setTablePage}
+              />
+            </div>
           </Card>
         ) : (
           <Card title={t('stats.choose')}>
@@ -439,18 +596,25 @@ export default function CcdStatsPage() {
               rowKey="product"
               size="small"
               loading={loadingAll}
-              pagination={{
-                current: tablePage,
-                pageSize: 20,
-                showSizeChanger: false,
-                onChange: (page) => setTablePage(page),
-              }}
-              dataSource={sortedProducts}
+              pagination={false}
+              dataSource={pageProducts}
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
               columns={[
                 {
                   title: t('stats.product'),
+                  fixed: 'left',
+                  render: (_: unknown, r: { product: string }) => displayProduct(r.product, orderedProductMappings),
+                  onCell: (_record, index) => ({
+                    rowSpan: groupRowSpan(
+                      pageProducts,
+                      index ?? 0,
+                      (item) => displayProduct(item.product, orderedProductMappings),
+                    ),
+                  }),
+                },
+                {
+                  title: t('stats.model'),
                   dataIndex: 'product',
                   fixed: 'left',
                   render: (v: string) => (
@@ -458,6 +622,18 @@ export default function CcdStatsPage() {
                       <Badge status={isRunning(v, lastMap) ? 'success' : 'error'} /> {v}
                     </a>
                   ),
+                },
+                {
+                  title: t('stats.stationStatus'),
+                  render: (_: unknown, r: { product: string }) =>
+                    stationStatus(r.product, orderedStationMappings),
+                  onCell: (_record, index) => ({
+                    rowSpan: groupRowSpan(
+                      pageProducts,
+                      index ?? 0,
+                      (item) => stationStatus(item.product, orderedStationMappings),
+                    ),
+                  }),
                 },
                 ...gridDays.map((d) => ({
                   title: dayjs(d).format('DD/MM'),
@@ -479,6 +655,15 @@ export default function CcdStatsPage() {
                 })),
               ]}
             />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+              <Pagination
+                current={currentPage}
+                pageSize={pageSize}
+                total={sortedProducts.length}
+                showSizeChanger={false}
+                onChange={setTablePage}
+              />
+            </div>
           </Card>
         )}
       </div>

@@ -1,7 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { AuditLog } from './audit-log.entity';
+import { ProductModelMapping } from './product-model-mapping.entity';
+import { ProductStationMapping } from './product-station-mapping.entity';
 
 const TABLE = 'dbo.CCD';
 const OFFSET = 450; // 7h30, khớp với trang thống kê
@@ -20,7 +22,91 @@ export class AdminService {
   constructor(
     @InjectDataSource('vision') private ds: DataSource,
     @InjectRepository(AuditLog) private audit: Repository<AuditLog>,
+    @InjectRepository(ProductModelMapping) private productMappings: Repository<ProductModelMapping>,
+    @InjectRepository(ProductStationMapping) private stationMappings: Repository<ProductStationMapping>,
   ) {}
+
+  listProductMappings() {
+    return this.productMappings.find({ order: { createdAt: 'ASC', id: 'ASC' } });
+  }
+
+  private async validateProductMapping(matchText: unknown, productName: unknown, excludedId?: string) {
+    const match = typeof matchText === 'string' ? matchText.trim() : '';
+    const name = typeof productName === 'string' ? productName.trim() : '';
+    if (!match || match.length > 100) {
+      throw new BadRequestException('Chuỗi nhận diện phải có từ 1 đến 100 ký tự');
+    }
+    if (!name || name.length > 100) {
+      throw new BadRequestException('Tên Product phải có từ 1 đến 100 ký tự');
+    }
+
+    const existing = await this.productMappings.find();
+    if (existing.some((item) => item.id !== excludedId && item.matchText.toLowerCase() === match.toLowerCase())) {
+      throw new ConflictException('Chuỗi nhận diện này đã được cấu hình');
+    }
+    return { matchText: match, productName: name };
+  }
+
+  async createProductMapping(dto: { matchText?: unknown; productName?: unknown }) {
+    const values = await this.validateProductMapping(dto.matchText, dto.productName);
+    return this.productMappings.save(this.productMappings.create(values));
+  }
+
+  async updateProductMapping(id: string, dto: { matchText?: unknown; productName?: unknown }) {
+    const mapping = await this.productMappings.findOne({ where: { id } });
+    if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc Product');
+    const values = await this.validateProductMapping(dto.matchText, dto.productName, id);
+    Object.assign(mapping, values);
+    return this.productMappings.save(mapping);
+  }
+
+  async removeProductMapping(id: string) {
+    const mapping = await this.productMappings.findOne({ where: { id } });
+    if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc Product');
+    await this.productMappings.remove(mapping);
+    return { deleted: true };
+  }
+
+  listStationMappings() {
+    return this.stationMappings.find({ order: { createdAt: 'ASC', id: 'ASC' } });
+  }
+
+  private async validateStationMapping(matchText: unknown, stationName: unknown, excludedId?: string) {
+    const match = typeof matchText === 'string' ? matchText.trim() : '';
+    const name = typeof stationName === 'string' ? stationName.trim() : '';
+    if (!match || match.length > 100) {
+      throw new BadRequestException('Chuỗi nhận diện phải có từ 1 đến 100 ký tự');
+    }
+    if (!name || name.length > 100) {
+      throw new BadRequestException('Tên Status Station phải có từ 1 đến 100 ký tự');
+    }
+
+    const existing = await this.stationMappings.find();
+    if (existing.some((item) => item.id !== excludedId && item.matchText.toLowerCase() === match.toLowerCase())) {
+      throw new ConflictException('Chuỗi nhận diện Status Station này đã được cấu hình');
+    }
+    return { matchText: match, stationName: name };
+  }
+
+  async createStationMapping(dto: { matchText?: unknown; stationName?: unknown }) {
+    const values = await this.validateStationMapping(dto.matchText, dto.stationName);
+    return this.stationMappings.save(this.stationMappings.create(values));
+  }
+
+  async updateStationMapping(id: string, dto: { matchText?: unknown; stationName?: unknown }) {
+    const mapping = await this.stationMappings.findOne({ where: { id } });
+    if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc Status Station');
+    const values = await this.validateStationMapping(dto.matchText, dto.stationName, id);
+    Object.assign(mapping, values);
+    return this.stationMappings.save(mapping);
+  }
+
+  async removeStationMapping(id: string) {
+    const mapping = await this.stationMappings.findOne({ where: { id } });
+    if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc Status Station');
+    await this.stationMappings.remove(mapping);
+    return { deleted: true };
+  }
 
   private log(username: string, action: string, detail: unknown) {
     return this.audit.save(this.audit.create({ username, action, detail: JSON.stringify(detail) }));

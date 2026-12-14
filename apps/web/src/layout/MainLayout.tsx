@@ -75,12 +75,30 @@ export default function MainLayout() {
   { key: '/dashboard', icon: <DashboardOutlined />, label: t('menu.dashboard') },
   { key: '/ccd/results', icon: <SearchOutlined />, label: t('menu.search') },
   { key: '/files', icon: <FolderOpenOutlined />, label: t('menu.files') },
-  ...(isAdmin() ? [{ key: '/admin', icon: <SafetyOutlined />, label: 'Quản trị dữ liệu' }] : []),
+  ...(isAdmin()
+    ? [{
+        key: '/admin',
+        icon: <SafetyOutlined />,
+        label: t('menu.admin'),
+        children: [
+          { key: '/admin/data', label: t('admin.data') },
+          { key: '/admin/settings', label: t('admin.settings') },
+        ],
+      }]
+    : []),
   { key: '/settings', icon: <SettingOutlined />, label: t('menu.settings') },
 ];
 
-  const selectedKey = pathname.startsWith('/ccd/stats') ? '/dashboard' : pathname;
-  const current = items.find((i) => i.key === selectedKey);
+  const selectedKey = pathname.startsWith('/ccd/stats')
+    ? '/dashboard'
+    : pathname === '/admin'
+      ? '/admin/data'
+      : pathname;
+  const currentLabel = pathname.startsWith('/admin/settings')
+    ? t('admin.settings')
+    : pathname.startsWith('/admin')
+      ? t('admin.data')
+      : items.find((i) => i.key === selectedKey)?.label;
 
   const logout = () => { clearSession(); window.location.href = '/login'; };
   const alertContent = statsError || lastUpdatedError ? (
@@ -124,6 +142,7 @@ export default function MainLayout() {
           mode="inline"
           items={items}
           selectedKeys={[selectedKey]}
+          defaultOpenKeys={pathname.startsWith('/admin') ? ['/admin'] : []}
           onClick={({ key }) => navigate(key)}
           style={{ borderInlineEnd: 0, marginTop: 8 }}
         />
@@ -175,7 +194,7 @@ export default function MainLayout() {
         <Content style={{ padding: 16 }}>
   <Breadcrumb
     style={{ marginBottom: 12 }}
-    items={[{ title: t('app.title') }, { title: current?.label ?? '' }]}
+    items={[{ title: t('app.title') }, { title: currentLabel ?? '' }]}
   />
   <Outlet />
 </Content>

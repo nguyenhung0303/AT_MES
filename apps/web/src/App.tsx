@@ -6,8 +6,10 @@ import CycleResultPage from './features/vision/CycleResultPage';
 import FilesPage from './features/files/FilesPage';
 import SettingsPage from './features/settings/SettingsPage';
 import LoginPage from './features/auth/LoginPage';
+import RequireAdmin from './features/auth/RequireAdmin';
 import RequireAuth from './features/auth/RequireAuth';
 import AdminPage from './features/admin/AdminPage';
+import AdminSettingsPage from './features/admin/AdminSettingsPage';
 
 export default function App() {
   return (
@@ -22,7 +24,11 @@ export default function App() {
             <Route path="/ccd/results" element={<CycleResultPage />} />
             <Route path="/files" element={<FilesPage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/admin" element={<AdminPage />} />
+            <Route element={<RequireAdmin />}>
+              <Route path="/admin" element={<Navigate to="/admin/data" replace />} />
+              <Route path="/admin/data" element={<AdminPage />} />
+              <Route path="/admin/settings" element={<AdminSettingsPage />} />
+            </Route>
           </Route>
         </Route>
       </Routes>

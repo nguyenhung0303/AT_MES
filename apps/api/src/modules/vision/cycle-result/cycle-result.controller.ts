@@ -14,6 +14,17 @@ export class CycleResultController {
   products() {
     return this.service.listProducts();
   }
+
+  @Get('product-mappings')
+  productMappings() {
+    return this.service.listProductMappings();
+  }
+
+  @Get('station-mappings')
+  stationMappings() {
+    return this.service.listStationMappings();
+  }
+
     @Get('last-updated')
   lastUpdated() {
     return this.service.lastUpdatedByProduct();

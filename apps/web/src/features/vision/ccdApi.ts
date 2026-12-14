@@ -11,6 +11,22 @@ export interface Stats {
   defects: { defectCode: string; count: number }[];
 }
 
+export interface ProductModelMapping {
+  id: string;
+  matchText: string;
+  productName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProductStationMapping {
+  id: string;
+  matchText: string;
+  stationName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CycleResult {
   Id: number;
   Product: string | null;
@@ -21,6 +37,18 @@ export interface CycleResult {
 }
 
 const API = `${API_BASE}/cycle-results`;
+
+export async function fetchProductMappings(): Promise<ProductModelMapping[]> {
+  const res = await apiFetch(`${API}/product-mappings`);
+  if (!res.ok) throw new Error('Không tải được quy tắc Model/Product');
+  return res.json();
+}
+
+export async function fetchStationMappings(): Promise<ProductStationMapping[]> {
+  const res = await apiFetch(`${API}/station-mappings`);
+  if (!res.ok) throw new Error('Không tải được quy tắc Status Station');
+  return res.json();
+}
 
 export const EMPTY_STATS: Stats = {
   summary: { total: 0, pass: 0, fail: 0 },

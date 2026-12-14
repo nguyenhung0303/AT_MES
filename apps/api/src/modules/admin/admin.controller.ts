@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AdminGuard } from './admin.guard';
 import { AdminService, type Filter } from './admin.service';
 
@@ -46,5 +46,51 @@ export class AdminController {
   @Get('audit')
   audit() {
     return this.service.history();
+  }
+
+  @Get('product-mappings')
+  productMappings() {
+    return this.service.listProductMappings();
+  }
+
+  @Post('product-mappings')
+  createProductMapping(@Body() body: { matchText?: unknown; productName?: unknown }) {
+    return this.service.createProductMapping(body);
+  }
+
+  @Patch('product-mappings/:id')
+  updateProductMapping(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { matchText?: unknown; productName?: unknown },
+  ) {
+    return this.service.updateProductMapping(id, body);
+  }
+
+  @Delete('product-mappings/:id')
+  removeProductMapping(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.removeProductMapping(id);
+  }
+
+  @Get('station-mappings')
+  stationMappings() {
+    return this.service.listStationMappings();
+  }
+
+  @Post('station-mappings')
+  createStationMapping(@Body() body: { matchText?: unknown; stationName?: unknown }) {
+    return this.service.createStationMapping(body);
+  }
+
+  @Patch('station-mappings/:id')
+  updateStationMapping(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { matchText?: unknown; stationName?: unknown },
+  ) {
+    return this.service.updateStationMapping(id, body);
+  }
+
+  @Delete('station-mappings/:id')
+  removeStationMapping(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.removeStationMapping(id);
   }
 }
