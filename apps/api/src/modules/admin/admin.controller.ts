@@ -93,4 +93,27 @@ export class AdminController {
   removeStationMapping(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.removeStationMapping(id);
   }
+
+  @Get('model-overrides')
+  modelOverrides() {
+    return this.service.listModelOverrides();
+  }
+
+  @Post('model-overrides')
+  createModelOverride(@Body() body: { model?: unknown; productName?: unknown; stationName?: unknown }) {
+    return this.service.createModelOverride(body);
+  }
+
+  @Patch('model-overrides/:id')
+  updateModelOverride(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { model?: unknown; productName?: unknown; stationName?: unknown },
+  ) {
+    return this.service.updateModelOverride(id, body);
+  }
+
+  @Delete('model-overrides/:id')
+  removeModelOverride(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.removeModelOverride(id);
+  }
 }

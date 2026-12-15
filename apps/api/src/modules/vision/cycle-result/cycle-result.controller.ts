@@ -25,6 +25,11 @@ export class CycleResultController {
     return this.service.listStationMappings();
   }
 
+  @Get('model-overrides')
+  modelOverrides() {
+    return this.service.listModelOverrides();
+  }
+
     @Get('last-updated')
   lastUpdated() {
     return this.service.lastUpdatedByProduct();

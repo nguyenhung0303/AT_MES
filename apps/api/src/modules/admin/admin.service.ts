@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { AuditLog } from './audit-log.entity';
 import { ProductModelMapping } from './product-model-mapping.entity';
 import { ProductStationMapping } from './product-station-mapping.entity';
+import { ProductModelOverride } from './product-model-override.entity';
 
 const TABLE = 'dbo.CCD';
 const OFFSET = 450; // 7h30, khớp với trang thống kê
@@ -24,6 +25,7 @@ export class AdminService {
     @InjectRepository(AuditLog) private audit: Repository<AuditLog>,
     @InjectRepository(ProductModelMapping) private productMappings: Repository<ProductModelMapping>,
     @InjectRepository(ProductStationMapping) private stationMappings: Repository<ProductStationMapping>,
+    @InjectRepository(ProductModelOverride) private modelOverrides: Repository<ProductModelOverride>,
   ) {}
 
   listProductMappings() {
@@ -105,6 +107,64 @@ export class AdminService {
     const mapping = await this.stationMappings.findOne({ where: { id } });
     if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc Status Station');
     await this.stationMappings.remove(mapping);
+    return { deleted: true };
+  }
+
+  listModelOverrides() {
+    return this.modelOverrides.find({ order: { model: 'ASC' } });
+  }
+
+  private async validateModelOverride(
+    model: unknown,
+    productName: unknown,
+    stationName: unknown,
+    excludedId?: string,
+  ) {
+    const modelName = typeof model === 'string' ? model.trim() : '';
+    const product = typeof productName === 'string' ? productName.trim() : '';
+    const station = typeof stationName === 'string' ? stationName.trim() : '';
+
+    if (!modelName || modelName.length > 150) {
+      throw new BadRequestException('Model phải có từ 1 đến 150 ký tự');
+    }
+    if (product.length > 100 || station.length > 100) {
+      throw new BadRequestException('Tên Product và Status Station tối đa 100 ký tự');
+    }
+    if (!product && !station) {
+      throw new BadRequestException('Cần nhập Product hoặc Status Station');
+    }
+
+    const existing = await this.modelOverrides.find();
+    if (existing.some((item) => item.id !== excludedId && item.model.toLowerCase() === modelName.toLowerCase())) {
+      throw new ConflictException('Model này đã có quy tắc nhập thủ công');
+    }
+    return {
+      model: modelName,
+      productName: product || null,
+      stationName: station || null,
+    };
+  }
+
+  async createModelOverride(dto: { model?: unknown; productName?: unknown; stationName?: unknown }) {
+    const values = await this.validateModelOverride(dto.model, dto.productName, dto.stationName);
+    return this.modelOverrides.save(this.modelOverrides.create(values));
+  }
+
+  async updateModelOverride(
+    id: string,
+    dto: { model?: unknown; productName?: unknown; stationName?: unknown },
+  ) {
+    const mapping = await this.modelOverrides.findOne({ where: { id } });
+    if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc nhập thủ công');
+    const values = await this.validateModelOverride(dto.model, dto.productName, dto.stationName, id);
+    Object.assign(mapping, values);
+    return this.modelOverrides.save(mapping);
+  }
+
+  async removeModelOverride(id: string) {
+    const mapping = await this.modelOverrides.findOne({ where: { id } });
+    if (!mapping) throw new NotFoundException('Không tìm thấy quy tắc nhập thủ công');
+    await this.modelOverrides.remove(mapping);
     return { deleted: true };
   }
 

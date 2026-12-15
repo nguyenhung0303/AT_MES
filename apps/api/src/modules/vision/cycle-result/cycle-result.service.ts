@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { CycleResult } from './cycle-result.entity';
 import { ProductModelMapping } from '../../admin/product-model-mapping.entity';
 import { ProductStationMapping } from '../../admin/product-station-mapping.entity';
+import { ProductModelOverride } from '../../admin/product-model-override.entity';
 
 export type GroupBy = 'day' | 'week' | 'month';
 
@@ -20,6 +21,7 @@ export class CycleResultService {
     @InjectDataSource('vision') private ds: DataSource,
     @InjectRepository(ProductModelMapping) private productMappings: Repository<ProductModelMapping>,
     @InjectRepository(ProductStationMapping) private stationMappings: Repository<ProductStationMapping>,
+    @InjectRepository(ProductModelOverride) private modelOverrides: Repository<ProductModelOverride>,
   ) {}
 
   listProductMappings() {
@@ -28,6 +30,10 @@ export class CycleResultService {
 
   listStationMappings() {
     return this.stationMappings.find({ order: { createdAt: 'ASC', id: 'ASC' } });
+  }
+
+  listModelOverrides() {
+    return this.modelOverrides.find({ order: { model: 'ASC' } });
   }
 
   findLatest(limit = 50) {

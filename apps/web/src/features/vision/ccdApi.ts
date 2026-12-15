@@ -27,6 +27,15 @@ export interface ProductStationMapping {
   updatedAt: string;
 }
 
+export interface ProductModelOverride {
+  id: string;
+  model: string;
+  productName: string | null;
+  stationName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CycleResult {
   Id: number;
   Product: string | null;
@@ -47,6 +56,12 @@ export async function fetchProductMappings(): Promise<ProductModelMapping[]> {
 export async function fetchStationMappings(): Promise<ProductStationMapping[]> {
   const res = await apiFetch(`${API}/station-mappings`);
   if (!res.ok) throw new Error('Không tải được quy tắc Status Station');
+  return res.json();
+}
+
+export async function fetchModelOverrides(): Promise<ProductModelOverride[]> {
+  const res = await apiFetch(`${API}/model-overrides`);
+  if (!res.ok) throw new Error('Không tải được quy tắc nhập thủ công Model');
   return res.json();
 }
 

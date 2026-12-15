@@ -11,10 +11,12 @@ import { useI18n } from '../../i18n/useI18n';
 import {
   EMPTY_STATS,
   fetchLastUpdated,
+  fetchModelOverrides,
   fetchProductMappings,
   fetchStationMappings,
   fetchStats,
   type GroupBy,
+  type ProductModelOverride,
   type ProductModelMapping,
   type ProductStationMapping,
   type Row3,
@@ -97,7 +99,14 @@ const isRunning = (product: string, lastMap: Record<string, string>) => {
   const last = lastMap[product];
   return !!last && dayjs().diff(dayjs(last), 'minute') < RUNNING_MINUTES;
 };
-const stationStatus = (product: string, mappings: ProductStationMapping[]) => {
+const stationStatus = (
+  product: string,
+  mappings: ProductStationMapping[],
+  overrides: ProductModelOverride[],
+) => {
+  const manual = overrides.find((item) => item.model.toLowerCase() === product.toLowerCase())?.stationName;
+  if (manual) return manual;
+
   const model = product.toLowerCase();
   const mapping = mappings.find((item) => model.includes(item.matchText.toLowerCase()));
   if (mapping) return mapping.stationName;
@@ -107,7 +116,10 @@ const stationStatus = (product: string, mappings: ProductStationMapping[]) => {
   const station = suffix[1].toUpperCase();
   return station === 'ATL' ? `AutoLink${suffix[2]}` : `${station}${suffix[2]}`;
 };
-const displayProduct = (model: string, mappings: ProductModelMapping[]) => {
+const displayProduct = (model: string, mappings: ProductModelMapping[], overrides: ProductModelOverride[]) => {
+  const manual = overrides.find((item) => item.model.toLowerCase() === model.toLowerCase())?.productName;
+  if (manual) return manual;
+
   const match = mappings.find((mapping) => model.toLowerCase().includes(mapping.matchText.toLowerCase()));
   return match?.productName ?? model;
 };
@@ -203,6 +215,18 @@ export default function CcdStatsPage() {
     () => [...stationMappings].sort((a, b) => b.matchText.length - a.matchText.length),
     [stationMappings],
   );
+  const {
+    data: modelOverrides = [],
+    isFetching: loadingModelOverrides,
+    error: modelOverridesError,
+  } = useQuery({
+    queryKey: ['ccd-model-overrides'],
+    queryFn: fetchModelOverrides,
+  });
+  const orderedModelOverrides = useMemo(
+    () => [...modelOverrides].sort((a, b) => b.model.length - a.model.length),
+    [modelOverrides],
+  );
 
   const productRows = overall?.byProduct;
   // Keep models with the same displayed Product and Station together.
@@ -213,15 +237,15 @@ export default function CcdStatsPage() {
       .map((row, index) => ({ row, index }))
       .sort(
         (a, b) => {
-          const productOrder = displayProduct(a.row.product, orderedProductMappings).localeCompare(
-            displayProduct(b.row.product, orderedProductMappings),
+          const productOrder = displayProduct(a.row.product, orderedProductMappings, orderedModelOverrides).localeCompare(
+            displayProduct(b.row.product, orderedProductMappings, orderedModelOverrides),
             undefined,
             { sensitivity: 'base' },
           );
           if (productOrder) return productOrder;
 
-          const stationOrder = stationStatus(a.row.product, orderedStationMappings).localeCompare(
-            stationStatus(b.row.product, orderedStationMappings),
+          const stationOrder = stationStatus(a.row.product, orderedStationMappings, orderedModelOverrides).localeCompare(
+            stationStatus(b.row.product, orderedStationMappings, orderedModelOverrides),
             undefined,
             { sensitivity: 'base' },
           );
@@ -234,7 +258,7 @@ export default function CcdStatsPage() {
         },
       )
       .map(({ row }) => row);
-  }, [productRows, lastMap, keyword, orderedProductMappings, orderedStationMappings]);
+  }, [productRows, lastMap, keyword, orderedProductMappings, orderedStationMappings, orderedModelOverrides]);
   const pageSize = 20;
   const pageCount = Math.max(1, Math.ceil(sortedProducts.length / pageSize));
   const currentPage = Math.min(tablePage, pageCount);
@@ -338,9 +362,9 @@ export default function CcdStatsPage() {
       sheet = 'Bang theo ngay';
       rows = sortedProducts.map((r) => {
         const row: Record<string, string | number> = {
-          [t('stats.product')]: displayProduct(r.product, orderedProductMappings),
+          [t('stats.product')]: displayProduct(r.product, orderedProductMappings, orderedModelOverrides),
           [t('stats.model')]: r.product,
-          [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings),
+          [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
         };
         gridDays.forEach((d) => {
           const c = gridData.get(r.product)?.get(d);
@@ -352,9 +376,9 @@ export default function CcdStatsPage() {
     } else {
       sheet = 'Danh sach';
       rows = sortedProducts.map((r) => ({
-        [t('stats.product')]: displayProduct(r.product, orderedProductMappings),
+        [t('stats.product')]: displayProduct(r.product, orderedProductMappings, orderedModelOverrides),
         [t('stats.model')]: r.product,
-        [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings),
+        [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
         [t('stats.total')]: r.total,
         PASS: r.pass,
         FAIL: r.fail,
@@ -381,8 +405,12 @@ export default function CcdStatsPage() {
         start = end;
       }
     };
-    mergeRepeatedColumn(0, (row) => displayProduct(row.product, orderedProductMappings));
-    mergeRepeatedColumn(2, (row) => stationStatus(row.product, orderedStationMappings));
+    mergeRepeatedColumn(0, (row) =>
+      displayProduct(row.product, orderedProductMappings, orderedModelOverrides),
+    );
+    mergeRepeatedColumn(2, (row) =>
+      stationStatus(row.product, orderedStationMappings, orderedModelOverrides),
+    );
     if (view === 'list') {
       mergeRepeatedColumn(7, (row) => (isRunning(row.product, lastMap) ? t('stats.running') : t('stats.stop')));
     }
@@ -485,8 +513,10 @@ export default function CcdStatsPage() {
               disabled={
                 loadingProductMappings ||
                 loadingStationMappings ||
+                loadingModelOverrides ||
                 !!productMappingsError ||
-                !!stationMappingsError
+                !!stationMappingsError ||
+                !!modelOverridesError
               }
             >
               {t('stats.export')}
@@ -503,6 +533,11 @@ export default function CcdStatsPage() {
             {(stationMappingsError as Error).message}
           </Typography.Text>
         )}
+        {modelOverridesError && (
+          <Typography.Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
+            {(modelOverridesError as Error).message}
+          </Typography.Text>
+        )}
 
         {view === 'list' ? (
           <Card title={t('stats.choose')}>
@@ -516,12 +551,13 @@ export default function CcdStatsPage() {
               columns={[
                 {
                   title: t('stats.product'),
-                  render: (_: unknown, r: { product: string }) => displayProduct(r.product, orderedProductMappings),
+                  render: (_: unknown, r: { product: string }) =>
+                    displayProduct(r.product, orderedProductMappings, orderedModelOverrides),
                   onCell: (_record, index) => ({
                     rowSpan: groupRowSpan(
                       pageProducts,
                       index ?? 0,
-                      (item) => displayProduct(item.product, orderedProductMappings),
+                      (item) => displayProduct(item.product, orderedProductMappings, orderedModelOverrides),
                     ),
                   }),
                 },
@@ -529,12 +565,12 @@ export default function CcdStatsPage() {
                 {
                   title: t('stats.stationStatus'),
                   render: (_: unknown, r: Row3 & { product: string }) =>
-                    stationStatus(r.product, orderedStationMappings),
+                    stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
                   onCell: (_record, index) => ({
                     rowSpan: groupRowSpan(
                       pageProducts,
                       index ?? 0,
-                      (item) => stationStatus(item.product, orderedStationMappings),
+                      (item) => stationStatus(item.product, orderedStationMappings, orderedModelOverrides),
                     ),
                   }),
                 },
@@ -604,12 +640,13 @@ export default function CcdStatsPage() {
                 {
                   title: t('stats.product'),
                   fixed: 'left',
-                  render: (_: unknown, r: { product: string }) => displayProduct(r.product, orderedProductMappings),
+                  render: (_: unknown, r: { product: string }) =>
+                    displayProduct(r.product, orderedProductMappings, orderedModelOverrides),
                   onCell: (_record, index) => ({
                     rowSpan: groupRowSpan(
                       pageProducts,
                       index ?? 0,
-                      (item) => displayProduct(item.product, orderedProductMappings),
+                      (item) => displayProduct(item.product, orderedProductMappings, orderedModelOverrides),
                     ),
                   }),
                 },
@@ -626,12 +663,12 @@ export default function CcdStatsPage() {
                 {
                   title: t('stats.stationStatus'),
                   render: (_: unknown, r: { product: string }) =>
-                    stationStatus(r.product, orderedStationMappings),
+                    stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
                   onCell: (_record, index) => ({
                     rowSpan: groupRowSpan(
                       pageProducts,
                       index ?? 0,
-                      (item) => stationStatus(item.product, orderedStationMappings),
+                      (item) => stationStatus(item.product, orderedStationMappings, orderedModelOverrides),
                     ),
                   }),
                 },
