@@ -1,8 +1,8 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, Col, DatePicker, Empty, Input, Pagination, Row, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Badge, Button, Card, Col, DatePicker, Empty, Input, Pagination, Row, Segmented, Space, Statistic, Table, Tag, Tooltip as AntTooltip, Typography } from 'antd';
 import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ThHTMLAttributes } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -22,6 +22,7 @@ import {
   type Row3,
 } from './ccdApi';
 import DayDetailDrawer from './DayDetailDrawer';
+import './CcdStatsPage.css';
 import * as XLSX from 'xlsx-js-style';
 import { DownloadOutlined } from '@ant-design/icons';
 import { message } from 'antd';
@@ -33,8 +34,80 @@ const yieldColor = (y: number) => (y >= 90 ? 'green' : y >= 80 ? 'orange' : 'red
 const RUNNING_MINUTES = 60; // có dữ liệu trong 60 phút gần nhất = Running
 const MAX_GRID_DAYS = 31;
 const LIST_STATE_KEY = 'ccd.stats.list-state';
+const COLUMN_WIDTHS_KEY = 'ccd.stats.column-widths';
+const MIN_COLUMN_WIDTH = 60;
+const MAX_COLUMN_WIDTH = 1200;
+const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
+  product: 160,
+  model: 220,
+  station: 150,
+  total: 90,
+  pass: 80,
+  fail: 80,
+  yield: 100,
+  status: 110,
+  lastUpdate: 180,
+  actions: 100,
+};
 type StatsView = 'list' | 'grid';
 type RangeMode = 'last7' | 'fixed';
+
+interface ResizeHeaderCellProps extends ThHTMLAttributes<HTMLTableCellElement> {
+  resizeId?: string;
+  onResizeStart?: (id: string, clientX: number) => void;
+}
+
+function ResizeHeaderCell({
+  resizeId,
+  onResizeStart,
+  className,
+  style,
+  children,
+  ...props
+}: ResizeHeaderCellProps) {
+  const isFixedColumn = className?.includes('ant-table-cell-fix-') ?? false;
+  return (
+    <th
+      {...props}
+      className={['ccd-resizable-header', className].filter(Boolean).join(' ')}
+      style={isFixedColumn ? style : { ...style, position: style?.position ?? 'relative' }}
+    >
+      {children}
+      {resizeId && (
+        <span
+          aria-hidden="true"
+          className="ccd-column-resize-handle"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onResizeStart?.(resizeId, event.clientX);
+          }}
+        />
+      )}
+    </th>
+  );
+}
+
+function restoreColumnWidths(): Record<string, number> {
+  try {
+    const stored = localStorage.getItem(COLUMN_WIDTHS_KEY);
+    if (!stored) return {};
+    const parsed = JSON.parse(stored) as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, number] =>
+          typeof entry[1] === 'number' &&
+          Number.isFinite(entry[1]) &&
+          entry[1] >= MIN_COLUMN_WIDTH &&
+          entry[1] <= MAX_COLUMN_WIDTH,
+      ),
+    );
+  } catch (error) {
+    console.error('Could not restore CCD table column widths.', error);
+    return {};
+  }
+}
 
 interface StatsListState {
   range: [Dayjs, Dayjs];
@@ -142,6 +215,52 @@ export default function CcdStatsPage() {
   const [view, setView] = useState<StatsView>(savedListState.view);
   const [tablePage, setTablePage] = useState(savedListState.page);
   const [rangeMode, setRangeMode] = useState<RangeMode>(savedListState.rangeMode);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(restoreColumnWidths);
+  const resizeCleanup = useRef<(() => void) | null>(null);
+
+  const startColumnResize = useCallback(
+    (id: string, startX: number) => {
+      resizeCleanup.current?.();
+      const startWidth = columnWidths[id] ?? DEFAULT_COLUMN_WIDTHS[id] ?? 100;
+      const onMove = (event: PointerEvent) => {
+        const width = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, startWidth + event.clientX - startX));
+        setColumnWidths((current) => ({ ...current, [id]: width }));
+      };
+      const onStop = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onStop);
+        window.removeEventListener('pointercancel', onStop);
+        document.body.classList.remove('ccd-resizing-columns');
+        resizeCleanup.current = null;
+      };
+
+      document.body.classList.add('ccd-resizing-columns');
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onStop);
+      window.addEventListener('pointercancel', onStop);
+      resizeCleanup.current = onStop;
+    },
+    [columnWidths],
+  );
+
+  useEffect(() => () => resizeCleanup.current?.(), []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLUMN_WIDTHS_KEY, JSON.stringify(columnWidths));
+    } catch (error) {
+      console.error('Could not save CCD table column widths.', error);
+    }
+  }, [columnWidths]);
+
+  const headerResizeProps = (id: string): ResizeHeaderCellProps => ({
+    resizeId: id,
+    onResizeStart: startColumnResize,
+  });
+  const resizeColumn = (id: string, defaultWidth?: number) => ({
+    width: columnWidths[id] ?? defaultWidth ?? DEFAULT_COLUMN_WIDTHS[id] ?? 100,
+    onHeaderCell: () => headerResizeProps(id),
+  });
 
   useEffect(() => {
     try {
@@ -543,13 +662,18 @@ export default function CcdStatsPage() {
           <Card title={t('stats.choose')}>
             <Table
               rowKey="product"
+              className="ccd-resizable-table"
+              components={{ header: { cell: ResizeHeaderCell } }}
+              tableLayout="fixed"
               loading={loadingAll}
               pagination={false}
               dataSource={pageProducts}
+              scroll={{ x: 'max-content' }}
               locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
               onRow={(r) => ({ onClick: () => openProduct(r.product), style: { cursor: 'pointer' } })}
               columns={[
                 {
+                  ...resizeColumn('product'),
                   title: t('stats.product'),
                   render: (_: unknown, r: { product: string }) =>
                     displayProduct(r.product, orderedProductMappings, orderedModelOverrides),
@@ -561,8 +685,14 @@ export default function CcdStatsPage() {
                     ),
                   }),
                 },
-                { title: t('stats.model'), dataIndex: 'product', render: (v: string) => <a>{v}</a> },
                 {
+                  ...resizeColumn('model'),
+                  title: t('stats.model'),
+                  dataIndex: 'product',
+                  render: (v: string) => <a>{v}</a>,
+                },
+                {
+                  ...resizeColumn('station'),
                   title: t('stats.stationStatus'),
                   render: (_: unknown, r: Row3 & { product: string }) =>
                     stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
@@ -574,10 +704,11 @@ export default function CcdStatsPage() {
                     ),
                   }),
                 },
-                { title: t('stats.total'), dataIndex: 'total' },
-                { title: 'PASS', dataIndex: 'pass' },
-                { title: 'FAIL', dataIndex: 'fail' },
+                { ...resizeColumn('total'), title: t('stats.total'), dataIndex: 'total' },
+                { ...resizeColumn('pass'), title: 'PASS', dataIndex: 'pass' },
+                { ...resizeColumn('fail'), title: 'FAIL', dataIndex: 'fail' },
                 {
+                  ...resizeColumn('yield'),
                   title: 'Yield',
                   render: (_, r) => {
                     const y = pct(r.pass, r.total);
@@ -585,6 +716,7 @@ export default function CcdStatsPage() {
                   },
                 },
                 {
+                  ...resizeColumn('status'),
                   title: t('stats.status'),
                   render: (_, r) => {
                     const running = isRunning(r.product, lastMap);
@@ -604,11 +736,16 @@ export default function CcdStatsPage() {
                   }),
                 },
                 {
+                  ...resizeColumn('lastUpdate'),
                   title: t('stats.lastUpdate'),
                   render: (_, r) =>
                     lastMap[r.product] ? dayjs(lastMap[r.product]).format('DD/MM/YYYY HH:mm:ss') : '-',
                 },
-                { title: '', render: () => <Button type="link" size="small">{t('stats.viewDetail')}</Button> },
+                {
+                  ...resizeColumn('actions'),
+                  title: '',
+                  render: () => <Button type="link" size="small">{t('stats.viewDetail')}</Button>,
+                },
               ]}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
@@ -630,6 +767,9 @@ export default function CcdStatsPage() {
             )}
             <Table
               rowKey="product"
+              className="ccd-resizable-table"
+              components={{ header: { cell: ResizeHeaderCell } }}
+              tableLayout="fixed"
               size="small"
               loading={loadingAll}
               pagination={false}
@@ -638,6 +778,7 @@ export default function CcdStatsPage() {
               locale={{ emptyText: <Empty description={t('stats.noData')} /> }}
               columns={[
                 {
+                  ...resizeColumn('product'),
                   title: t('stats.product'),
                   fixed: 'left',
                   render: (_: unknown, r: { product: string }) =>
@@ -651,6 +792,7 @@ export default function CcdStatsPage() {
                   }),
                 },
                 {
+                  ...resizeColumn('model'),
                   title: t('stats.model'),
                   dataIndex: 'product',
                   fixed: 'left',
@@ -661,6 +803,7 @@ export default function CcdStatsPage() {
                   ),
                 },
                 {
+                  ...resizeColumn('station'),
                   title: t('stats.stationStatus'),
                   render: (_: unknown, r: { product: string }) =>
                     stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
@@ -672,7 +815,8 @@ export default function CcdStatsPage() {
                     ),
                   }),
                 },
-                ...gridDays.map((d) => ({
+                ...gridDays.map((d, dayIndex) => ({
+                  ...resizeColumn(`day-${dayIndex}`, 100),
                   title: dayjs(d).format('DD/MM'),
                   align: 'center' as const,
                   render: (_: unknown, r: { product: string }) => {
@@ -680,13 +824,28 @@ export default function CcdStatsPage() {
                     if (!c || !c.total) return <span style={{ color: '#bfbfbf' }}>-</span>;
                     const y = pct(c.pass, c.total);
                     return (
-                      <a
-                        onClick={() => { openProduct(r.product); setDetail({ date: d }); }}
-                        style={{ display: 'block', lineHeight: 1.3 }}
+                      <AntTooltip
+                        title={
+                          <div>
+                            <div>
+                              <span style={{ color: GREEN }}>{t('stats.pass')}: {c.pass}</span>
+                            </div>
+                            <div>
+                              <span style={{ color: RED }}>{t('stats.fail')}: {c.fail}</span>
+                            </div>
+                            <div>{t('stats.total')}: {c.total}</div>
+                            <div>{t('stats.rate')}: {y.toFixed(2)}%</div>
+                          </div>
+                        }
                       >
-                        <Tag color={yieldColor(y)} style={{ marginInlineEnd: 0 }}>{y.toFixed(1)}%</Tag>
-                        <div style={{ fontSize: 12, color: '#64748b' }}>{c.pass}/{c.total}</div>
-                      </a>
+                        <a
+                          onClick={() => { openProduct(r.product); setDetail({ date: d }); }}
+                          style={{ display: 'block', lineHeight: 1.3 }}
+                        >
+                          <Tag color={yieldColor(y)} style={{ marginInlineEnd: 0 }}>{y.toFixed(1)}%</Tag>
+                          <div style={{ fontSize: 12, color: '#64748b' }}>{c.pass}/{c.total}</div>
+                        </a>
+                      </AntTooltip>
                     );
                   },
                 })),
