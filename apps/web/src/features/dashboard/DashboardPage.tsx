@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRightOutlined, DatabaseOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, DatabaseOutlined, DesktopOutlined, CheckCircleOutlined, PauseCircleOutlined } from '@ant-design/icons';
 import { Alert, Badge, Card, Col, Empty, Row, Skeleton, Statistic, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +20,10 @@ const PAGE_OF_TABLE: Record<string, string> = { CCD: '/ccd/stats' };
 const ACTIVE_MINUTES = 10; // có dữ liệu trong 10 phút gần nhất = đang hoạt động
 const MAX_COLS = 6;
 
+function isActive(tb: MachineTable) {
+  return !!tb.lastUpdated && dayjs().diff(dayjs(tb.lastUpdated), 'minute') < ACTIVE_MINUTES;
+}
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { t } = useI18n();
@@ -34,10 +38,28 @@ export default function DashboardPage() {
     refetchInterval: 10000,
   });
 
+  const online = data.filter(isActive).length;
+  const metrics = [
+    { title: t('dash.rows'), value: data.reduce((n, tb) => n + Number(tb.rows), 0), icon: <DatabaseOutlined /> },
+    { title: t('dash.online'), value: online, icon: <CheckCircleOutlined /> },
+    { title: t('dash.idle'), value: data.length - online, icon: <PauseCircleOutlined /> },
+  ];
+
   return (
-    <div>
-      <Typography.Title level={3} style={{ marginBottom: 4 }}>{t('dash.title')}</Typography.Title>
+    <div className="mes-dashboard">
+      <Typography.Title level={3} style={{ margin: '0 0 4px' }}>{t('dash.title')}</Typography.Title>
       <Typography.Paragraph type="secondary" style={{ marginBottom: 20 }}>{t('dash.desc')}</Typography.Paragraph>
+
+      {!isLoading && !error && data.length > 0 && (
+        <div className="mes-metrics">
+          {metrics.map(item => (
+            <div key={item.title}>
+              {item.icon}
+              <Statistic title={item.title} value={item.value} />
+            </div>
+          ))}
+        </div>
+      )}
 
       {error && <Alert type="error" showIcon title={(error as Error).message} style={{ marginBottom: 16 }} />}
 
@@ -49,7 +71,7 @@ export default function DashboardPage() {
         <Row gutter={[20, 20]}>
           {data.map((tb) => {
             const page = PAGE_OF_TABLE[tb.table];
-            const active = !!tb.lastUpdated && dayjs().diff(dayjs(tb.lastUpdated), 'minute') < ACTIVE_MINUTES;
+            const active = isActive(tb);
             const shown = tb.columns.slice(0, MAX_COLS);
             const more = tb.columns.length - shown.length;
             return (
@@ -57,10 +79,13 @@ export default function DashboardPage() {
                 <Card
                   hoverable={!!page}
                   onClick={() => page && navigate(page)}
-                  style={{ height: '100%', borderTop: `3px solid ${active ? '#22c55e' : '#cbd5e1'}` }}
+                  className="mes-machine"
+                  role={page ? 'link' : undefined}
+                  tabIndex={page ? 0 : undefined}
+                  onKeyDown={e => { if (page && e.key === 'Enter') navigate(page); }}
                   title={
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <DatabaseOutlined style={{ color: '#1d4ed8' }} />
+                      <DesktopOutlined className="mes-device" />
                       <strong>{tb.table}</strong>
                     </span>
                   }

@@ -1,12 +1,14 @@
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Typography } from 'antd';
+import { ArrowRightOutlined, GlobalOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Alert, Button, Form, Input, Select, Typography } from 'antd';
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { getToken, login } from '../../auth';
 import { useI18n } from '../../i18n/useI18n';
 
+import { LANG_LABEL, type Lang } from '../../i18n/translations';
+
 export default function LoginPage() {
-  const { t } = useI18n();
+  const { t, lang, setLang } = useI18n();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,19 +29,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex' }}>
-      <div
-        style={{
-          flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '0 64px',
-          color: '#fff', background: 'linear-gradient(135deg, rgba(15,23,42,.85), rgba(29,78,216,.7)), url(/bglg.jpg) center / cover no-repeat',
-        }}
-      >
-        <div style={{ fontSize: 40, fontWeight: 700, letterSpacing: 1 }}>{t('app.title')}</div>
-        <div style={{ fontSize: 18, opacity: 0.85, marginTop: 12, maxWidth: 420 }}>{t('login.slogan')}</div>
+    <main className="mes-login">
+      <div className="mes-art">
+        <div className="mes-wordmark"><img src="/logo.png" alt="Fii" />{t('app.title')}</div>
+        <img className="mes-factory" src="/production.svg" alt="" />
+        <div className="mes-caption">
+          <h1>{t('app.subtitle')}</h1>
+          <p>{t('login.slogan')}</p>
+        </div>
       </div>
-
-      <div style={{ width: 480, display: 'grid', placeItems: 'center', background: '#fff', padding: 32 }}>
-        <div style={{ width: '100%', maxWidth: 360 }}>
+      <section className="mes-access">
+        <Select
+          className="mes-lang" value={lang} prefix={<GlobalOutlined />}
+          onChange={(v: Lang) => setLang(v)}
+          options={(Object.keys(LANG_LABEL) as Lang[]).map(l => ({ value: l, label: LANG_LABEL[l] }))}
+        />
+        <div className="mes-form">
           <Typography.Title level={2} style={{ marginBottom: 4 }}>{t('login.welcome')}</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 28 }}>{t('login.hint')}</Typography.Paragraph>
 
@@ -52,12 +57,12 @@ export default function LoginPage() {
             <Form.Item name="password" label={t('login.password')} rules={[{ required: true, message: t('login.required') }]}>
               <Input.Password prefix={<LockOutlined />} />
             </Form.Item>
-            <Button type="primary" htmlType="submit" block loading={loading}>
+            <Button type="primary" htmlType="submit" block loading={loading} icon={<ArrowRightOutlined />} iconPlacement="end">
               {t('login.submit')}
             </Button>
           </Form>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

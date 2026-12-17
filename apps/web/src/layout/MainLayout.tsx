@@ -128,36 +128,35 @@ export default function MainLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider
+        className="mes-sidebar"
+        theme="light"
+        breakpoint="lg"
+        collapsedWidth={58}
         collapsible
         collapsed={collapsed}
         onCollapse={setCollapsed}
         width={230}
         style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'auto' }}
       >
-        <div style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-          {!collapsed && <span style={{ color: '#fff', fontWeight: 700, fontSize: 17, letterSpacing: 0.5 }}>{t('app.title')}</span>}
+        <div className="mes-brand">
+          <img src="/logo.png" alt="Fii" />
+          <span>{t('app.title')}</span>
         </div>
         <Menu
-          theme="dark"
+          theme="light"
           mode="inline"
           items={items}
           selectedKeys={[selectedKey]}
           defaultOpenKeys={pathname.startsWith('/admin') ? ['/admin'] : []}
           onClick={({ key }) => navigate(key)}
-          style={{ borderInlineEnd: 0, marginTop: 8 }}
+          style={{ borderInlineEnd: 0, padding: collapsed ? 4 : 12 }}
         />
       </Sider>
 
       <Layout>
-        <Header
-          style={{
-            position: 'sticky', top: 0, zIndex: 10, padding: '0 24px',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            borderBottom: '1px solid #e5e7eb', boxShadow: '0 1px 2px rgba(0,0,0,.03)',
-          }}
-        >
+        <Header className="mes-topbar">
           {notificationContextHolder}
-          <Typography.Text type="secondary">{t('app.subtitle')}</Typography.Text>
+          <Typography.Text className="mes-subtitle">{t('app.subtitle')}</Typography.Text>
           <Space size={16}>
             <Popover
               title={`${t('alerts.title')} - ${t('alerts.currentDay')}`}
@@ -185,15 +184,15 @@ export default function MainLayout() {
             >
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar style={{ background: '#1d4ed8' }} icon={<UserOutlined />} />
-                <Typography.Text strong>{user}</Typography.Text>
+                <Typography.Text className="mes-user" strong>{user}</Typography.Text>
               </Space>
             </Dropdown>
           </Space>
         </Header>
 
-        <Content style={{ padding: 16 }}>
+        <Content className="mes-content">
   <Breadcrumb
-    style={{ marginBottom: 12 }}
+    style={{ marginBottom: 20 }}
     items={[{ title: t('app.title') }, { title: currentLabel ?? '' }]}
   />
   <Outlet />

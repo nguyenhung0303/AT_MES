@@ -47,16 +47,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         locale={ANTD[lang]}
         theme={{
           token: {
-            colorPrimary: '#1d4ed8',
+            colorPrimary: '#1558d6',
+            colorText: '#152845',
+            colorTextSecondary: '#61738d',
+            colorBorder: '#d6dfed',
+            colorBorderSecondary: '#e4eaf2',
+            fontFamily: '"Segoe UI", system-ui, sans-serif',
+            borderRadiusLG: 15,
+            controlHeight: 36,
             borderRadius: 8,
-            colorBgLayout: '#f4f6fa',
+            colorBgLayout: '#f3f6fb',
             fontSize: 14,
           },
           components: {
-            Card: { headerFontSize: 15 },
+            Card: { headerFontSize: 16 },
             Table: { headerBg: '#f8fafc', headerColor: '#475569' },
-            Menu: { darkItemBg: '#0f172a', darkSubMenuItemBg: '#0f172a', darkItemSelectedBg: '#1d4ed8' },
-            Layout: { siderBg: '#0f172a', headerBg: '#ffffff' },
+            Menu: { itemHeight: 46, itemSelectedBg: '#eaf1ff', itemSelectedColor: '#1456ce', iconSize: 18 },
+            Layout: { siderBg: '#fff', triggerBg: '#fff', triggerColor: '#35527a', headerBg: '#ffffff' },
           },
         }}
       >
