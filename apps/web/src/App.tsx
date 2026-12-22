@@ -25,7 +25,7 @@ export default function App() {
             <Route path="/files" element={<FilesPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route element={<RequireAdmin />}>
-              <Route path="/admin" element={<Navigate to="/admin/data" replace />} />
+              <Route path="/admin" element={<Navigate to="/admin/data" replace />} /> 
               <Route path="/admin/data" element={<AdminPage />} />
               <Route path="/admin/settings" element={<AdminSettingsPage />} />
             </Route>
