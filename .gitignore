@@ -5,3 +5,6 @@ dist
 uploads
 *.log
 .vscode
+/apps/api/vision-config/
+/VisionConfig/
+/vision-tls/

@@ -1,0 +1,7 @@
+services:
+  web:
+    ports:
+      - "5443:5443"
+    volumes:
+      - ./infra/docker/vision-tls.conf:/etc/nginx/conf.d/vision-tls.conf:ro
+      - ./vision-tls:/etc/nginx/vision-tls:ro

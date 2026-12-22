@@ -18,6 +18,7 @@
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
+      ADMIN_USERS: ${ADMIN_USERS:-admin_dev}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
@@ -30,6 +31,7 @@
       JWT_SECRET: ${JWT_SECRET}
     volumes:
       - uploads:/app/uploads
+      - ./VisionConfig:/app/vision-config
 
   web:
     build: ./apps/web

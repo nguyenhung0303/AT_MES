@@ -1,0 +1,94 @@
+.vc-page {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.vc-heading,
+.vc-base,
+.vc-history button > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.vc-heading h3.ant-typography {
+  margin: 0 0 4px;
+}
+.vc-page .ant-table-wrapper {
+  overflow-y: hidden;
+}
+.vc-page .vc-current > td {
+  background: #edf4ff !important;
+}
+.vc-panels {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 2.5fr);
+  gap: 16px;
+  align-items: start;
+}
+.vc-panels .ant-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vc-history {
+  max-height: 540px;
+  overflow: auto;
+}
+.vc-history button {
+  padding: 12px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: white;
+  cursor: pointer;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.vc-history button:hover {
+  background: #f5f8fc;
+}
+.vc-history button[aria-pressed='true'] {
+  background: #f0f6ff;
+  border-color: #a9c9fa;
+}
+.vc-history button > span {
+  font-weight: 600;
+}
+.vc-history small {
+  display: block;
+  color: #53657f;
+  margin-top: 6px;
+}
+.vc-base {
+  margin: 18px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid #edf1f7;
+}
+.vc-key,
+.vc-diff {
+  margin-top: 12px;
+  background: #f3f6fa;
+  padding: 14px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 56vh;
+  overflow: auto;
+}
+@media (max-width: 920px) {
+  .vc-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vc-history {
+    max-height: 240px;
+  }
+}
+@media (max-width: 550px) {
+  .vc-page .ant-card-extra {
+    max-width: 52%;
+  }
+}

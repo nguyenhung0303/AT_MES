@@ -1,6 +1,6 @@
 import {
   BellOutlined, DashboardOutlined, FolderOpenOutlined, GlobalOutlined, LogoutOutlined,
-  SearchOutlined, SettingOutlined, UserOutlined,
+  SearchOutlined, SettingOutlined, UserOutlined, ControlOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Avatar, Badge, Breadcrumb, Button, Dropdown, Empty, Layout, List, Menu, notification, Popover, Select, Space, Spin, Typography } from 'antd';
@@ -75,6 +75,7 @@ export default function MainLayout() {
   { key: '/dashboard', icon: <DashboardOutlined />, label: t('menu.dashboard') },
   { key: '/ccd/results', icon: <SearchOutlined />, label: t('menu.search') },
   { key: '/files', icon: <FolderOpenOutlined />, label: t('menu.files') },
+  { key: '/vision-config', icon: <ControlOutlined />, label: t('menu.config') },
   ...(isAdmin()
     ? [{
         key: '/admin',

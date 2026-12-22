@@ -3,6 +3,7 @@ import MainLayout from './layout/MainLayout';
 import DashboardPage from './features/dashboard/DashboardPage';
 import CcdStatsPage from './features/vision/CcdStatsPage';
 import CycleResultPage from './features/vision/CycleResultPage';
+import VisionConfigPage from './features/vision-config/VisionConfigPage';
 import FilesPage from './features/files/FilesPage';
 import SettingsPage from './features/settings/SettingsPage';
 import LoginPage from './features/auth/LoginPage';
@@ -23,6 +24,8 @@ export default function App() {
             <Route path="/ccd/stats" element={<CcdStatsPage />} />
             <Route path="/ccd/results" element={<CycleResultPage />} />
             <Route path="/files" element={<FilesPage />} />
+            <Route path="/vision-config" element={<VisionConfigPage />} />
+            <Route path="/config.html" element={<Navigate to="/vision-config" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route element={<RequireAdmin />}>
               <Route path="/admin" element={<Navigate to="/admin/data" replace />} /> 

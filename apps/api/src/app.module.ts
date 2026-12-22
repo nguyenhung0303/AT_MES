@@ -7,6 +7,7 @@ import { CycleResultModule } from './modules/vision/cycle-result/cycle-result.mo
 import { MachineModule } from './modules/vision/machine/machine.module';
 import { FilesModule } from './modules/files/files.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { VisionConfigModule } from './modules/vision-config/vision-config.module';
 import { AdminModule } from './modules/admin/admin.module';
 
 
@@ -48,6 +49,7 @@ import { AdminModule } from './modules/admin/admin.module';
     FilesModule,
     AuthModule,
     AdminModule,
+    VisionConfigModule,
   ],
   controllers: [AppController],
   providers: [AppService],
