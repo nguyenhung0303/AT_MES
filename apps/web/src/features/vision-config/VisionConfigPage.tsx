@@ -9,6 +9,7 @@ import {
   Modal,
   Progress,
   Select,
+  Segmented,
   Space,
   Table,
   Tag,
@@ -17,6 +18,8 @@ import {
 } from 'antd';
 import {
   CloudUploadOutlined,
+  FolderOpenOutlined,
+  DesktopOutlined,
   DownloadOutlined,
   KeyOutlined,
   PlusOutlined,
@@ -28,6 +31,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { getUser } from '../../auth';
 import { compare, download, manifest, recipeFiles, request, upload } from './configApi';
 import type { Entry, Overview, Station, Version } from './configApi';
+import ModelLibrary from './ModelLibrary';
 import './vision-config.css';
 
 const version = (v?: number | null) => (v ? 'V' + v : '—');
@@ -43,6 +47,24 @@ const summary = (m: Station) => m.history.find((x) => x.version === m.active) ??
 
 export default function VisionConfigPage() {
   const { t, lang } = useI18n();
+  const s = (vi: string, en: string, zh: string) => (lang === 'vi' ? vi : lang === 'zh' ? zh : en);
+  const [tab, setTab] = useState('models');
+  return (
+    <div className="vc-page">
+      <div className="vc-heading">
+        <Typography.Title level={3}>{t('menu.config')}</Typography.Title>
+        <Segmented value={tab} onChange={setTab} options={[
+          {value: 'models', icon: <FolderOpenOutlined />, label: s('Theo model', 'Models', '按型号')},
+          {value: 'stations', icon: <DesktopOutlined />, label: s('Máy sản xuất', 'Stations', '生产设备')},
+        ]} />
+      </div>
+      {tab === 'models' ? <ModelLibrary /> : <StationManager />}
+    </div>
+  );
+}
+
+function StationManager() {
+  const { lang } = useI18n();
   const s = (vi: string, en: string, zh: string) => (lang === 'vi' ? vi : lang === 'zh' ? zh : en);
   const [name, setName] = useState('');
   const [pick, setPick] = useState<{ id: string; v?: number; base?: number }>({ id: '' });
@@ -187,7 +209,6 @@ export default function VisionConfigPage() {
       {holder}
       <div className="vc-heading">
         <div>
-          <Typography.Title level={3}>{t('menu.config')}</Typography.Title>
           <Typography.Text type="secondary">
             {all.length} {s('máy', 'stations', '台')} · {totalPending}{' '}
             {s('bản chờ duyệt', 'pending', '待审核')} · {time(data?.time)}

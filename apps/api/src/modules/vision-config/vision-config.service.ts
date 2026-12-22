@@ -38,6 +38,41 @@ export async function readUpload(stream: AsyncIterable<Buffer>) {
   return Buffer.concat(chunks);
 }
 
+export function validateVisionJson(name: string, data: Buffer) {
+  let doc: {
+    Name?: string;
+    FOVs?: unknown[];
+    Nodes?: { Id: string }[];
+    Connections?: { FromNodeId: string; ToNodeId: string }[];
+  };
+  try {
+    doc = JSON.parse(data.toString('utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    throw new BadRequestException('JSON lỗi trong ' + name);
+  }
+  if (/^config\//i.test(name)) {
+    requireValid(
+      typeof doc?.Name === 'string' &&
+        doc.Name.trim() &&
+        ('config/' + doc.Name + '.json').toLowerCase() === name.toLowerCase() &&
+        Array.isArray(doc.FOVs) &&
+        doc.FOVs.length,
+      'Kiểm tra tên model và FOV trong ' + name,
+    );
+    return doc.Name;
+  } else {
+    requireValid(Array.isArray(doc?.Nodes) && Array.isArray(doc.Connections), 'Sai AutoRun ' + name);
+    const ids = new Set(doc.Nodes.map((n) => n?.Id));
+    requireValid(
+      ids.size === doc.Nodes.length &&
+        doc.Nodes.every((n) => typeof n?.Id === 'string' && n.Id) &&
+        doc.Connections.every((c) => ids.has(c?.FromNodeId) && ids.has(c?.ToNodeId)),
+      'Sai liên kết ' + name,
+    );
+  }
+  return null;
+}
+
 @Injectable()
 export class VisionConfigService {
   private root: string;
@@ -185,37 +220,8 @@ export class VisionConfigService {
       bytes += data.length;
       requireValid(bytes <= 1073741824, 'Gói cấu hình vượt 1 GB.');
       if (/\.json$/i.test(name)) {
-        let doc: {
-          Name?: string;
-          FOVs?: unknown[];
-          Nodes?: { Id: string }[];
-          Connections?: { FromNodeId: string; ToNodeId: string }[];
-        };
-        try {
-          doc = JSON.parse(data.toString('utf8').replace(/^\uFEFF/, ''));
-        } catch {
-          throw new BadRequestException('JSON lỗi trong ' + name);
-        }
-        if (/^config\//i.test(name)) {
-          requireValid(
-            typeof doc?.Name === 'string' &&
-              doc.Name.trim() &&
-              ('config/' + doc.Name + '.json').toLowerCase() === name.toLowerCase() &&
-              Array.isArray(doc.FOVs) &&
-              doc.FOVs.length,
-            'Kiểm tra tên model và FOV trong ' + name,
-          );
-          models.push(doc.Name);
-        } else {
-          requireValid(Array.isArray(doc?.Nodes) && Array.isArray(doc.Connections), 'Sai AutoRun ' + name);
-          const ids = new Set(doc.Nodes.map((n) => n?.Id));
-          requireValid(
-            ids.size === doc.Nodes.length &&
-              doc.Nodes.every((n) => typeof n?.Id === 'string' && n.Id) &&
-              doc.Connections.every((c) => ids.has(c?.FromNodeId) && ids.has(c?.ToNodeId)),
-            'Sai liên kết ' + name,
-          );
-        }
+        const model = validateVisionJson(name, data);
+        if (model) models.push(model);
       }
       entries.push({ path: name, hash: entry.hash, size: data.length });
       if (destination) await this.store(destination, data);

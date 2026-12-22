@@ -1,0 +1,122 @@
+.ml-root,
+.ml-library {
+  min-width: 0;
+}
+.ml-library .ant-card-body {
+  padding: 20px 22px;
+}
+.ml-toolbar,
+.ml-filters,
+.ml-name,
+.ml-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ml-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ml-toolbar h3 {
+  margin: 0;
+  color: #132a4d;
+  font-size: 17px;
+}
+.ml-sub {
+  font-size: 12px;
+  color: #64748b;
+}
+.ml-filters {
+  margin: 20px 0 14px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ml-filters button {
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 12px;
+  background: transparent;
+  color: #495d7b;
+  border-radius: 8px;
+}
+.ml-filters b {
+  background: #edf1f7;
+  color: #435570;
+  border-radius: 7px;
+  min-width: 23px;
+  font-size: 12px;
+  line-height: 21px;
+}
+.ml-filters button:hover {
+  background: #f6f8fc;
+}
+.ml-filters button[aria-pressed='true'] {
+  background: #eff6ff;
+  border-color: #cfe2ff;
+  color: #1749cc;
+}
+.ml-filters button[aria-pressed='true'] b {
+  color: white;
+  background: #2254df;
+}
+.ml-name {
+  overflow-wrap: anywhere;
+  color: #152d51;
+}
+.ml-name .anticon {
+  color: #377bde;
+  font-size: 18px;
+}
+.ml-file {
+  font-size: 13px;
+  white-space: nowrap;
+  color: #42526c;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.ml-file .anticon {
+  color: #16a378;
+}
+.ml-missing,
+.ml-missing .anticon {
+  color: #b45309;
+}
+.ml-note {
+  margin-top: 16px;
+}
+.ml-choice {
+  margin: 18px 0 12px;
+}
+.ml-choice .ant-select {
+  width: min(400px, 100%);
+}
+.ml-json {
+  margin: 0;
+  background: #f6f8fb;
+  border: 1px solid #e2e8f0;
+  color: #243b57;
+  padding: 14px 16px;
+  max-height: 48vh;
+  overflow: auto;
+  border-radius: 10px;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+}
+@media (max-width: 620px) {
+  .ml-library .ant-card-body {
+    padding: 14px;
+  }
+  .ml-filters button {
+    padding: 5px 8px;
+  }
+  .vc-heading .ant-segmented {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}

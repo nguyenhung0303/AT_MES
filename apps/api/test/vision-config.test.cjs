@@ -94,7 +94,7 @@ async function fixture() {
     await close();
     throw error;
   }
-  return { url, accounts, request, close };
+  return { url, accounts, request, close, dir };
 }
 module.exports = fixture;
 
@@ -142,4 +142,72 @@ if (require.main === module)
     assert.equal((await call('CCD01', 'GET', 'CCD01/current')).version, 4);
     await call('admin', 'POST', 'CCD01/rotate', {});
     await call('CCD01', 'GET', 'CCD01/current', undefined, 401);
+  });
+
+if (require.main === module)
+  test('Incoming models, access, version selection, approval and immutable history', async (t) => {
+    const { request: call, close, dir } = await fixture();
+    t.after(close);
+    const model = 'U6-IW(B13-2F-A07)';
+    const source = 'Ban-khac-0123456789abcdef';
+    const root = path.join(dir, 'Incoming');
+    const main = path.join(root, model);
+    const alt = path.join(main, source);
+    const original = { model, source: 'original' };
+    const other = { model, source };
+    const preview = (body, status) => call('admin', 'POST', 'models/preview', body, status);
+    const approve = (body, status) => call('admin', 'POST', 'models/approve', body, status);
+    const list = async () => (await call('viewer', 'GET', 'models')).models;
+    const config = JSON.stringify({ Name: model, FOVs: [{}] });
+    const flow = JSON.stringify({ Nodes: [], Connections: [] });
+    const otherFlow = JSON.stringify({ Nodes: [{ Id: 'A' }], Connections: [] });
+    assert.deepEqual(await list(), []);
+    await fs.mkdir(alt, { recursive: true });
+    for (const name of ['.pending-1', 'old-PC', 'partial']) await fs.mkdir(path.join(root, name));
+    await fs.writeFile(path.join(root, '.pending-1', 'config.json'), config);
+    await fs.writeFile(path.join(root, 'partial', 'config.json'), config);
+    for (const d of [main, alt]) await fs.writeFile(path.join(d, 'config.json'), config);
+    await fs.writeFile(path.join(main, 'AutoRun.json'), flow);
+    await fs.writeFile(path.join(alt, 'AutoRun.json'), otherFlow);
+    const rows = await list();
+    assert.equal((await call('viewer', 'GET', 'models')).admin, false);
+    assert.equal((await call('admin', 'GET', 'models')).admin, true);
+    assert.equal(rows.length, 2);
+    assert.equal(rows.find((x) => x.model === model).sources.length, 2);
+    assert.equal(rows.find((x) => x.model === 'partial').sources[0].autoRun, null);
+    await call('guest', 'GET', 'models', undefined, 401);
+    await call('viewer', 'POST', 'models/preview', original, 403);
+    await call('viewer', 'POST', 'models/approve', original, 403);
+    await preview({ ...other, model: '../outside' }, 400);
+    await preview({ ...other, source: '../outside' }, 400);
+    await preview({ ...original, model: 'partial' }, 400);
+    const first = await preview(original);
+    assert.equal(first.autoRun, flow);
+    const next = await preview(other);
+    assert.equal(next.autoRun, otherFlow);
+    const submit = { ...other, active: 0, fingerprint: next.fingerprint };
+    await fs.writeFile(path.join(alt, 'AutoRun.json'), flow);
+    await approve(submit, 409);
+    await fs.writeFile(path.join(alt, 'AutoRun.json'), '{}');
+    await approve(submit, 400);
+    await fs.writeFile(path.join(alt, 'AutoRun.json'), otherFlow);
+    await fs.writeFile(path.join(alt, 'config.json'), JSON.stringify({ Name: 'wrong', FOVs: [{}] }));
+    await preview(other, 400);
+    await fs.writeFile(path.join(alt, 'config.json'), config);
+    assert.equal((await approve(submit)).version, 1);
+    await approve({ ...original, active: 0, fingerprint: first.fingerprint }, 409);
+    await approve({ ...other, active: 1, fingerprint: next.fingerprint }, 409);
+    await fs.writeFile(path.join(alt, 'AutoRun.json'), flow);
+    assert.equal((await preview({ ...original, source: 'V1' })).autoRun, otherFlow);
+    assert.equal((await approve({ ...original, active: 1, fingerprint: first.fingerprint })).version, 2);
+    assert.equal((await preview(original)).isCurrent, true);
+    const versions = (await list()).find((x) => x.model === model).history;
+    assert.deepEqual(
+      versions.map((x) => x.version),
+      [2, 1],
+    );
+    assert.equal(versions[1].by, 'approver');
+    await fs.writeFile(path.join(dir, 'Approved', model, 'V1', 'AutoRun.json'), flow);
+    await preview({ ...original, source: 'V1' }, 409);
+    await call('CCD01', 'GET', 'CCD01/current', undefined, 204);
   });

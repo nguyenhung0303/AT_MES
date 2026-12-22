@@ -24,6 +24,8 @@ import { Public } from '../auth/public.decorator';
 import { ConfigStation, type Report, type ConfigFile } from './config-station.entity';
 import { VisionConfigService, readUpload } from './vision-config.service';
 
+import { ModelLibraryService, type ModelSelection } from './model-library.service';
+
 type Session = Request & { user: { sub: string } };
 type Draft = { files: ConfigFile[]; note: string };
 
@@ -81,7 +83,14 @@ export class ConfigOverviewController {
   constructor(
     private readonly service: VisionConfigService,
     private readonly config: ConfigService,
+    private readonly library: ModelLibraryService,
   ) {}
+
+  @Get('models')
+  @Header('Cache-Control', 'no-store')
+  async models(@Req() req: Session) {
+    return { ...(await this.library.list()), admin: isMesAdmin(this.config, req.user.sub) };
+  }
 
   @Get('machines')
   @Header('Cache-Control', 'no-store')
@@ -93,7 +102,22 @@ export class ConfigOverviewController {
 @Controller('vision-config')
 @UseGuards(AdminGuard)
 export class ConfigAdminController {
-  constructor(private readonly service: VisionConfigService) {}
+  constructor(
+    private readonly service: VisionConfigService,
+    private readonly library: ModelLibraryService,
+  ) {}
+
+  @Post('models/preview')
+  @Header('Cache-Control', 'no-store')
+  preview(@Body() body: ModelSelection) {
+    return this.library.preview(body);
+  }
+
+  @Post('models/approve')
+  @Header('Cache-Control', 'no-store')
+  approveModel(@Req() req: Session, @Body() body: ModelSelection & { fingerprint: string; active: number }) {
+    return this.library.approve(body, req.user.sub);
+  }
 
   @Post('machines')
   @Header('Cache-Control', 'no-store')
@@ -146,6 +170,6 @@ export class ConfigAdminController {
 @Module({
   imports: [TypeOrmModule.forFeature([ConfigStation])],
   controllers: [StationController, ConfigOverviewController, ConfigAdminController],
-  providers: [VisionConfigService, StationGuard, AdminGuard],
+  providers: [VisionConfigService, ModelLibraryService, StationGuard, AdminGuard],
 })
 export class VisionConfigModule {}
