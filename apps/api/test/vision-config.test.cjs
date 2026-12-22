@@ -145,7 +145,7 @@ if (require.main === module)
   });
 
 if (require.main === module)
-  test('Incoming models, access, version selection, approval and immutable history', async (t) => {
+  test('Incoming models, access, automatic save history, restore, access and integrity', async (t) => {
     const { request: call, close, dir } = await fixture();
     t.after(close);
     const model = 'U6-IW(B13-2F-A07)';
@@ -156,7 +156,7 @@ if (require.main === module)
     const original = { model, source: 'original' };
     const other = { model, source };
     const preview = (body, status) => call('admin', 'POST', 'models/preview', body, status);
-    const approve = (body, status) => call('admin', 'POST', 'models/approve', body, status);
+    const restore = (body, status) => call('admin', 'POST', 'models/restore', body, status);
     const list = async () => (await call('viewer', 'GET', 'models')).models;
     const config = JSON.stringify({ Name: model, FOVs: [{}] });
     const flow = JSON.stringify({ Nodes: [], Connections: [] });
@@ -177,7 +177,7 @@ if (require.main === module)
     assert.equal(rows.find((x) => x.model === 'partial').sources[0].autoRun, null);
     await call('guest', 'GET', 'models', undefined, 401);
     await call('viewer', 'POST', 'models/preview', original, 403);
-    await call('viewer', 'POST', 'models/approve', original, 403);
+    await call('viewer', 'POST', 'models/restore', original, 403);
     await preview({ ...other, model: '../outside' }, 400);
     await preview({ ...other, source: '../outside' }, 400);
     await preview({ ...original, model: 'partial' }, 400);
@@ -185,29 +185,53 @@ if (require.main === module)
     assert.equal(first.autoRun, flow);
     const next = await preview(other);
     assert.equal(next.autoRun, otherFlow);
-    const submit = { ...other, active: 0, fingerprint: next.fingerprint };
-    await fs.writeFile(path.join(alt, 'AutoRun.json'), flow);
-    await approve(submit, 409);
-    await fs.writeFile(path.join(alt, 'AutoRun.json'), '{}');
-    await approve(submit, 400);
-    await fs.writeFile(path.join(alt, 'AutoRun.json'), otherFlow);
-    await fs.writeFile(path.join(alt, 'config.json'), JSON.stringify({ Name: 'wrong', FOVs: [{}] }));
-    await preview(other, 400);
-    await fs.writeFile(path.join(alt, 'config.json'), config);
-    assert.equal((await approve(submit)).version, 1);
-    await approve({ ...original, active: 0, fingerprint: first.fingerprint }, 409);
-    await approve({ ...other, active: 1, fingerprint: next.fingerprint }, 409);
-    await fs.writeFile(path.join(alt, 'AutoRun.json'), flow);
-    assert.equal((await preview({ ...original, source: 'V1' })).autoRun, otherFlow);
-    assert.equal((await approve({ ...original, active: 1, fingerprint: first.fingerprint })).version, 2);
-    assert.equal((await preview(original)).isCurrent, true);
-    const versions = (await list()).find((x) => x.model === model).history;
+    assert.equal(first.active, 1);
+    assert.equal((await list()).find((x) => x.model === model).history.length, 1);
+    async function send(n, autoRun) {
+      const id = 'Save-' + String(n).padStart(19, '0') + '-' + 'a'.repeat(32);
+      const dir = path.join(main, id);
+      await fs.mkdir(dir);
+      const files = {};
+      for (const [name, data] of Object.entries({ 'config.json': config, 'AutoRun.json': autoRun })) {
+        if (!data) continue;
+        files[name] = createHash('sha256').update(data).digest('hex');
+        await fs.writeFile(path.join(dir, name), data);
+      }
+      await fs.writeFile(
+        path.join(dir, 'save.json'),
+        JSON.stringify({ id, model, by: 'editor', kind: 'config', at: new Date(), files }),
+      );
+      return dir;
+    }
+    await send(1, otherFlow);
+    await send(2, otherFlow);
+    await Promise.all([list(), list()]);
+    const v3 = await preview({ ...original, source: 'V3' });
+    assert.equal(v3.autoRun, otherFlow);
+    assert.equal(v3.active, 3);
+    assert.equal(v3.isCurrent, true);
+    const rewind = { model, source: 'V1', fingerprint: first.fingerprint, active: 3 };
+    await restore({ ...rewind, active: 1 }, 409);
+    await restore({ ...rewind, fingerprint: next.fingerprint }, 409);
+    assert.equal((await restore(rewind)).version, 4);
+    await restore(rewind, 409);
+    const v4 = await preview({ ...original, source: 'V4' });
+    assert.equal(v4.autoRun, flow);
+    assert.equal((await preview({ ...original, source: 'V3' })).autoRun, otherFlow);
+    await send(3, null);
+    const corrupt = await send(4, flow);
+    await fs.writeFile(path.join(corrupt, 'AutoRun.json'), otherFlow);
+    const row = (await list()).find((x) => x.model === model);
+    assert.equal(row.failures, 1);
     assert.deepEqual(
-      versions.map((x) => x.version),
-      [2, 1],
+      row.history.map((x) => x.version),
+      [5, 4, 3, 2, 1],
     );
-    assert.equal(versions[1].by, 'approver');
-    await fs.writeFile(path.join(dir, 'Approved', model, 'V1', 'AutoRun.json'), flow);
+    assert.equal(row.history[1].source, 'V1');
+    assert.equal(row.history[1].by, 'approver');
+    assert.equal(row.history[2].by, 'editor');
+    assert.equal((await preview({ ...original, source: 'V5' })).autoRun, null);
+    await fs.writeFile(path.join(dir, 'Approved', model, 'V1', 'AutoRun.json'), otherFlow);
     await preview({ ...original, source: 'V1' }, 409);
     await call('CCD01', 'GET', 'CCD01/current', undefined, 204);
   });

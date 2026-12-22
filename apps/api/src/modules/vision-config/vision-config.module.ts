@@ -113,10 +113,10 @@ export class ConfigAdminController {
     return this.library.preview(body);
   }
 
-  @Post('models/approve')
+  @Post('models/restore')
   @Header('Cache-Control', 'no-store')
-  approveModel(@Req() req: Session, @Body() body: ModelSelection & { fingerprint: string; active: number }) {
-    return this.library.approve(body, req.user.sub);
+  restoreModel(@Req() req: Session, @Body() body: ModelSelection & { fingerprint: string; active: number }) {
+    return this.library.restore(body, req.user.sub);
   }
 
   @Post('machines')

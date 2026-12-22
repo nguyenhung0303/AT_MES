@@ -27,27 +27,28 @@ import dayjs from 'dayjs';
 import { getUser } from '../../auth';
 import { useI18n } from '../../i18n/useI18n';
 import { request } from './configApi';
+import ModelDiff from './ModelDiff';
 import './model-library.css';
 
 type Source = { source: string; config: number | null; autoRun: number | null };
-type Approval = { version: number; by: string; at: string; source: string };
-type Model = { model: string; sources: Source[]; history: Approval[] };
+type Revision = Source & { version: number; by: string; at: string; savedAt?: string; kind?: string };
+type Model = { model: string; sources: Source[]; history: Revision[]; failures: number };
 type Catalog = { models: Model[]; time: string; admin: boolean };
-type Pair = { config: string; autoRun: string; active: number; fingerprint: string; isCurrent: boolean };
+type Pair = {
+  config: string | null;
+  autoRun: string | null;
+  active: number;
+  fingerprint: string;
+  isCurrent: boolean;
+};
 const complete = (entry: Source) => !!entry.config && !!entry.autoRun;
-const date = (s: string) => dayjs(s).format('DD/MM/YYYY HH:mm');
-const pretty = (s: string) =>
-  s.length > 1000000 ? s : JSON.stringify(JSON.parse(s.replace(/^\uFEFF/, '')), null, 2);
-
+const date = (s: string) => dayjs(s).format('DD/MM/YYYY HH:mm:ss');
 async function download(model: string, source: string, pair: Pair) {
   const { zipSync, strToU8 } = await import('fflate');
-  const zip = zipSync(
-    {
-      ['config/' + model + '.json']: strToU8(pair.config),
-      ['AutoRun/' + model + '.json']: strToU8(pair.autoRun),
-    },
-    { level: 0 },
-  );
+  const entries: Record<string, Uint8Array> = {};
+  if (pair.config) entries['config/' + model + '.json'] = strToU8(pair.config);
+  if (pair.autoRun) entries['AutoRun/' + model + '.json'] = strToU8(pair.autoRun);
+  const zip = zipSync(entries, { level: 0 });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
   a.download = model + '-' + source + '.zip';
@@ -60,7 +61,7 @@ export default function ModelLibrary() {
   const s = (vi: string, en: string, zh: string) => (lang === 'vi' ? vi : lang === 'zh' ? zh : en);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [pick, setPick] = useState<{ row: Model; source: string }>();
+  const [pick, setPick] = useState<{ row: Model; source: string; base?: string }>();
   const [busy, setBusy] = useState(false);
   const [modal, context] = Modal.useModal();
   const [msg, holder] = message.useMessage();
@@ -73,67 +74,96 @@ export default function ModelLibrary() {
   const admin = listing.data?.admin === true;
   const all = listing.data?.models ?? [];
   const status = (m: Model) =>
-    m.history.length ? 'approved' : m.sources.some(complete) ? 'pending' : 'missing';
+    m.failures ? 'failed' : m.history[0] && complete(m.history[0]) ? 'saved' : 'missing';
   const labels = {
     all: s('Tất cả', 'All', '全部'),
-    approved: s('Đã duyệt', 'Approved', '已批准'),
-    pending: s('Chờ duyệt', 'Pending', '待审核'),
+    saved: s('Đã lưu', 'Saved', '已保存'),
     missing: s('Thiếu tệp', 'Incomplete', '缺少文件'),
+    failed: s('Lỗi nhận tệp', 'Import error', '导入错误'),
   };
+  const historyLabel = s('Lịch sử', 'History', '历史版本');
+  const restoreLabel = s('Khôi phục bản này', 'Restore this version', '恢复此版本');
+  const original = s('Bản đầu', 'Original', '初始版本');
+  const name = (id: string) => (id === 'original' ? original : id);
   const visible = all.filter(
     (m) =>
       (filter === 'all' || filter === status(m)) &&
       m.model.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const row = pick?.row;
-  const model = row?.model;
-  const source = pick?.source;
-  const current = row?.history[0];
-  const entry = row?.sources.find((x) => x.source === source);
-  const archived = row?.history.find((x) => 'V' + x.version === source);
-  const missing = entry && !complete(entry);
-  const preview = useQuery({
-    queryKey: ['model-preview', getUser(), model, source],
-    enabled: !!pick && admin && !missing,
-    queryFn: () => request<Pair>('models/preview', { model, source }),
+  const row = pick?.row,
+    model = row?.model,
+    source = pick?.source,
+    base = pick?.base;
+  function open(m: Model, id?: string) {
+    const selected = id ?? (m.history.length ? 'V' + m.history[0].version : m.sources[0]?.source);
+    if (!selected) return;
+    const index = m.history.findIndex((x) => 'V' + x.version === selected);
+    const compare = m.history[index + 1];
+    setPick({ row: m, source: selected, base: compare ? 'V' + compare.version : undefined });
+  }
+  const versions = [
+    ...(row?.history ?? []).map((r) => ({
+      value: 'V' + r.version,
+      title: 'V' + r.version,
+      date: date(r.savedAt || r.at),
+      sub:
+        (r.kind === 'restore'
+          ? s('Khôi phục từ ', 'Restored from ', '恢复自 ') + name(r.source)
+          : r.kind === 'original'
+            ? original
+            : r.kind || '') + (r.by ? ' · ' + r.by : ''),
+    })),
+    ...(row?.sources ?? [])
+      .filter((x) => x.source !== 'original' || !row?.history.some((h) => h.source === 'original'))
+      .map((x) => ({
+        value: x.source,
+        title: name(x.source),
+        date: '',
+        sub: complete(x) ? s('Bản sao ban đầu', 'Initial copy', '初始副本') : labels.missing,
+      })),
+  ];
+  const query = (id?: string) => ({
+    queryKey: ['model-preview', getUser(), model, id, row?.history[0]?.version],
+    enabled: !!id && admin,
+    queryFn: () => request<Pair>('models/preview', { model, source: id }),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const pair = !preview.isFetching && !preview.error ? preview.data : undefined;
-  const name = (value: string) => (value === 'original' ? s('Bản đầu', 'Original', '初始版本') : value);
-  function open(m: Model, source?: string) {
-    setPick({ row: m, source: source ?? m.sources[0]?.source ?? 'V' + m.history[0].version });
-  }
-  async function approve() {
-    if (!pair || !row || !source) return;
+  const preview = useQuery(query(source)),
+    baseline = useQuery(query(base));
+  const pair = preview.data,
+    before = baseline.data;
+  const stale = pair && pair.active !== (row?.history[0]?.version ?? 0);
+  async function restore() {
+    if (!pair || !row || !source || stale) return;
     const confirmed = await modal.confirm({
-      title: s('Duyệt bản chuẩn', 'Approve model', '批准为标准版本') + ' · ' + row.model,
+      title: restoreLabel + ' · ' + row.model,
       content: (
         <div>
           <p>
             {name(source)} → V{pair.active + 1}
           </p>
           {s(
-            'Lưu cả Config và AutoRun vào Approved. Bản cũ vẫn còn trong lịch sử. Máy sản xuất chưa tự nhận bản này.',
-            'Save both files to Approved and keep prior versions. This does not deploy to stations.',
-            '两个文件均保存到 Approved，保留历史版本。不会自动下发到设备。',
+            'Tạo bản mới từ Config và AutoRun, giữ toàn bộ lịch sử. Các máy dùng VisionHistory có model cùng tên sẽ nhận bản này khi mở lại VISION nếu đây vẫn là bản mới nhất.',
+            'Keep all versions and restore Config and AutoRun. Stations using VisionHistory with this model will apply this version on restart if it is still the latest.',
+            '保留历史版本并恢复配置和自动运行。如仍为最新版本，使用 VisionHistory 的同名型号将在重启后更新。',
           )}
         </div>
       ),
-      okText: s('Xác nhận duyệt', 'Confirm approval', '确认批准'),
+      okText: s('Khôi phục', 'Restore', '恢复'),
       cancelText: s('Hủy', 'Cancel', '取消'),
     });
     if (!confirmed) return;
     setBusy(true);
     try {
-      const result = await request<Approval>('models/approve', {
+      const result = await request<Revision>('models/restore', {
         model: row.model,
         source,
         active: pair.active,
         fingerprint: pair.fingerprint,
       });
-      msg.success(labels.approved + ' · ' + row.model + ' · V' + result.version);
+      msg.success(s('Đã khôi phục', 'Restored', '已恢复') + ' · ' + row.model + ' · V' + result.version);
       setPick(undefined);
       await listing.refetch();
     } catch (e) {
@@ -154,16 +184,6 @@ export default function ModelLibrary() {
         <ExclamationCircleFilled /> {s('Thiếu', 'Missing', '缺少')}
       </span>
     );
-  const sourceOptions = [
-    ...(row?.sources.map((x) => ({
-      value: x.source,
-      label: name(x.source) + (!complete(x) ? ' · ' + labels.missing : ''),
-    })) ?? []),
-    ...(row?.history.map((x) => ({
-      value: 'V' + x.version,
-      label: 'V' + x.version + ' · ' + date(x.at) + ' · ' + x.by,
-    })) ?? []),
-  ];
   return (
     <div className="ml-root">
       {context}
@@ -173,7 +193,8 @@ export default function ModelLibrary() {
           <div>
             <h3>{s('Thư viện model', 'Model library', '型号库')}</h3>
             <span className="ml-sub">
-              VisionConfig / Incoming {listing.data && ' · ' + date(listing.data.time)}
+              {s('Tự lưu phiên bản mỗi lần bấm Save', 'A version for every Save', '每次保存生成一个版本')}{' '}
+              {listing.data && ' · ' + date(listing.data.time)}
             </span>
           </div>
           <Space wrap>
@@ -229,31 +250,24 @@ export default function ModelLibrary() {
                 </div>
               ),
             },
-            { title: 'Config', render: (_, m) => file(m.sources[0]?.config) },
-            { title: 'AutoRun', render: (_, m) => file(m.sources[0]?.autoRun) },
+            { title: 'Config', render: (_, m) => file((m.history[0] ?? m.sources[0])?.config) },
+            { title: 'AutoRun', render: (_, m) => file((m.history[0] ?? m.sources[0])?.autoRun) },
             {
-              title: s('Bản nhận', 'Received', '收到版本'),
-              align: 'center',
+              title: s('Phiên bản', 'Version', '版本'),
               render: (_, m) => (
-                <Tag color={m.sources.length > 1 ? 'blue' : undefined}>{m.sources.length}</Tag>
-              ),
-            },
-            {
-              title: s('Trạng thái', 'Status', '状态'),
-              render: (_, m) => (
-                <Tag color={{ pending: 'gold', approved: 'green', missing: 'orange' }[status(m)]}>
+                <Tag color={status(m) === 'saved' ? 'green' : 'orange'}>
+                  {m.history.length ? 'V' + m.history[0].version + ' · ' : ''}
                   {labels[status(m)]}
-                  {m.history.length ? ' · V' + m.history[0].version : ''}
                 </Tag>
               ),
             },
             {
-              title: s('Người duyệt', 'Reviewer', '审核人'),
+              title: s('Lưu gần nhất', 'Last saved', '最近保存'),
               render: (_, m) =>
                 m.history[0] ? (
                   <div>
                     {m.history[0].by}
-                    <div className="ml-sub">{date(m.history[0].at)}</div>
+                    <div className="ml-sub">{date(m.history[0].savedAt || m.history[0].at)}</div>
                   </div>
                 ) : (
                   '—'
@@ -264,107 +278,141 @@ export default function ModelLibrary() {
               hidden: !admin,
               align: 'right',
               render: (_, m) => (
-                <Button
-                  type={status(m) === 'pending' ? 'primary' : 'default'}
-                  onClick={() => open(m, m.history[0] ? 'V' + m.history[0].version : undefined)}
-                >
-                  {status(m) === 'pending'
-                    ? s('Xem và duyệt', 'Review', '查看并批准')
-                    : s('Chi tiết', 'Details', '详情')}
+                <Button disabled={!m.history.length && !m.sources.length} onClick={() => open(m)}>
+                  {historyLabel}
                 </Button>
               ),
             },
           ]}
         />
-        <div className="ml-sub ml-note">
-          {s(
-            'Config và AutoRun hiển thị dung lượng bản nhận đầu tiên. Bản duyệt được lưu riêng trong Approved.',
-            'Sizes refer to the first received pair. Approved copies are stored separately in Approved.',
-            '文件大小为首个收到的版本。已批准版本单独保存在 Approved。',
-          )}
-        </div>
       </Card>
-      {pick && admin && (
-        <Modal
-          open
-          width={900}
-          title={
-            <div className="ml-name">
-              <FolderFilled />
-              {model}
-            </div>
-          }
-          closable={!busy}
-          onCancel={() => !busy && setPick(undefined)}
-          footer={
-            <Space wrap>
-              <Button disabled={busy} onClick={() => setPick(undefined)}>
-                {s('Đóng', 'Close', '关闭')}
-              </Button>
-              {pair && archived && (
-                <Button
-                  icon={<CloudDownloadOutlined />}
-                  onClick={() =>
-                    download(pick.row.model, pick.source, pair).catch((e) => msg.error(e.message))
-                  }
+      <Modal
+        open={!!row}
+        width={1080}
+        title={historyLabel + ' · ' + model}
+        destroyOnHidden
+        onCancel={() => {
+          if (!busy) setPick(undefined);
+        }}
+        footer={
+          <Space wrap>
+            <Button
+              icon={<CloudDownloadOutlined />}
+              disabled={!pair}
+              onClick={() => pair && model && source && download(model, source, pair)}
+            >
+              {s('Tải ZIP', 'Download ZIP', '下载 ZIP')}
+            </Button>
+            <Button
+              type="primary"
+              disabled={!pair?.config || !pair.autoRun || pair.isCurrent || stale || !!preview.error}
+              loading={busy}
+              onClick={restore}
+            >
+              {restoreLabel}
+            </Button>
+          </Space>
+        }
+      >
+        {row && pick && (
+          <div className="ml-history">
+            <div className="ml-timeline">
+              {versions.map((item) => (
+                <button
+                  type="button"
+                  key={item.value}
+                  aria-pressed={source === item.value}
+                  onClick={() => open(row, item.value)}
                 >
-                  {s('Tải ZIP', 'Download ZIP', '下载 ZIP')}
-                </Button>
-              )}
-              <Button type="primary" disabled={!pair || pair.isCurrent} loading={busy} onClick={approve}>
-                {pair?.isCurrent
-                  ? s('Đang là bản chuẩn', 'Current version', '当前版本')
-                  : s('Duyệt bản này', 'Approve this pair', '批准此版本')}
-              </Button>
-            </Space>
-          }
-        >
-          <div className="ml-toolbar ml-choice">
-            <Select
-              aria-label={s('Chọn phiên bản', 'Choose version', '选择版本')}
-              value={source}
-              disabled={busy}
-              options={sourceOptions}
-              onChange={(v) => open(pick.row, v)}
-            />
-            {current && (
-              <Tag color="green">
-                {s('Bản chuẩn', 'Current', '当前版本')} · V{current.version}
-              </Tag>
-            )}
-          </div>
-          {archived && (
-            <div className="ml-sub">
-              {name(archived.source)} · {archived.by} · {date(archived.at)}
+                  <strong>{item.title}</strong>{' '}
+                  {row.history.length > 0 && 'V' + row.history[0].version === item.value && (
+                    <Tag color="blue">{s('Mới nhất', 'Latest', '最新')}</Tag>
+                  )}
+                  <div className="ml-sub">{item.date}</div>
+                  <div>{item.sub}</div>
+                </button>
+              ))}
             </div>
-          )}
-          {missing ? (
-            <Alert
-              showIcon
-              type="warning"
-              title={
-                labels.missing +
-                ' · ' +
-                [!entry.config ? 'config.json' : '', !entry.autoRun ? 'AutoRun.json' : '']
-                  .filter(Boolean)
-                  .join(', ')
-              }
-            />
-          ) : preview.error ? (
-            <Alert type="error" showIcon title={preview.error.message} />
-          ) : !pair ? (
-            <Spin />
-          ) : (
-            <Tabs
-              items={(['config', 'autoRun'] as const).map((k) => ({
-                key: k,
-                label: k === 'config' ? 'config.json' : 'AutoRun.json',
-                children: <pre className="ml-json">{pretty(pair[k])}</pre>,
-              }))}
-            />
-          )}
-        </Modal>
-      )}
+            <div className="ml-detail">
+              {row.failures > 0 && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title={s('Số gói chưa nhập được', 'Failed imports', '导入失败') + ' · ' + row.failures}
+                />
+              )}
+              {stale && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title={s(
+                    'Có phiên bản mới. Đóng và làm mới danh sách.',
+                    'New version available. Close and refresh the list.',
+                    '有新版本，请关闭并刷新列表。',
+                  )}
+                />
+              )}
+              <div className="ml-toolbar">
+                <strong>{name(pick.source)}</strong>
+                <Space wrap>
+                  {s('So sánh với', 'Compare with', '对比版本')}
+                  <Select
+                    style={{ width: 180 }}
+                    value={base ?? ''}
+                    onChange={(value) => setPick({ ...pick, base: value || undefined })}
+                    options={[
+                      { value: '', label: s('Xem nội dung', 'View only', '仅查看') },
+                      ...versions
+                        .filter((v) => v.value !== source)
+                        .map((v) => ({ value: v.value, label: v.title })),
+                    ]}
+                  />
+                </Space>
+              </div>
+              {preview.error || baseline.error ? (
+                <Alert type="error" showIcon title={(preview.error || baseline.error)?.message} />
+              ) : !pair || (base && !before) ? (
+                <Spin />
+              ) : (
+                <>
+                  {(!pair.config || !pair.autoRun) && (
+                    <Alert
+                      type="warning"
+                      title={
+                        labels.missing +
+                        ' · ' +
+                        (!pair.config ? 'Config' : 'AutoRun') +
+                        ' · ' +
+                        s('Chỉ xem và tải ZIP', 'View and download only', '仅可查看和下载')
+                      }
+                    />
+                  )}
+                  <Tabs
+                    key={source}
+                    defaultActiveKey={
+                      before && before.config === pair.config && before.autoRun !== pair.autoRun
+                        ? 'autoRun'
+                        : 'config'
+                    }
+                    items={(['config', 'autoRun'] as const).map((key) => ({
+                      key,
+                      label: (
+                        <Space>
+                          {key === 'config' ? 'Config' : 'AutoRun'}
+                          {before && before[key] !== pair[key] && (
+                            <Tag color="blue">{s('Đã sửa', 'Changed', '已更改')}</Tag>
+                          )}
+                        </Space>
+                      ),
+                      children: <ModelDiff key={base} before={before?.[key]} after={pair[key]} />,
+                    }))}
+                  />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
