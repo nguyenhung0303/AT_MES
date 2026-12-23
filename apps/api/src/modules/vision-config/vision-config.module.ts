@@ -86,12 +86,20 @@ export class ConfigOverviewController {
     private readonly library: ModelLibraryService,
   ) {}
 
+  @Get('access')
+  @Header('Cache-Control', 'no-store')
+  access(@Req() req: Session) {
+    return { admin: isMesAdmin(this.config, req.user.sub) };
+  }
+
+  @UseGuards(AdminGuard)
   @Get('models')
   @Header('Cache-Control', 'no-store')
   async models(@Req() req: Session) {
     return { ...(await this.library.list()), admin: isMesAdmin(this.config, req.user.sub) };
   }
 
+  @UseGuards(AdminGuard)
   @Get('machines')
   @Header('Cache-Control', 'no-store')
   list(@Req() req: Session) {

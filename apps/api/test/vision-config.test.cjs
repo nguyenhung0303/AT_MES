@@ -127,7 +127,11 @@ if (require.main === module)
     assert.equal(await call('CCD01', 'GET', file), data.toString());
     await call('CCD01', 'POST', 'CCD01/report', { state: 'ready', version: 1 });
     await call('admin', 'POST', 'CCD01/versions/1/copy', { active: 1, target: 'CCD02' });
-    const machines = (await call('viewer', 'GET', 'machines')).machines;
+    await call('guest', 'GET', 'access', undefined, 401);
+    assert.equal((await call('viewer', 'GET', 'access')).admin, false);
+    assert.equal((await call('admin', 'GET', 'access')).admin, true);
+    await call('viewer', 'GET', 'machines', undefined, 403);
+    const machines = (await call('admin', 'GET', 'machines')).machines;
     assert.equal(machines[1].active, null);
     assert.equal(machines[1].history[0].status, 'pending');
     assert.equal(machines[0].report.version, 1);
@@ -157,7 +161,7 @@ if (require.main === module)
     const other = { model, source };
     const preview = (body, status) => call('admin', 'POST', 'models/preview', body, status);
     const restore = (body, status) => call('admin', 'POST', 'models/restore', body, status);
-    const list = async () => (await call('viewer', 'GET', 'models')).models;
+    const list = async () => (await call('admin', 'GET', 'models')).models;
     const config = JSON.stringify({ Name: model, FOVs: [{}] });
     const flow = JSON.stringify({ Nodes: [], Connections: [] });
     const otherFlow = JSON.stringify({ Nodes: [{ Id: 'A' }], Connections: [] });
@@ -170,7 +174,7 @@ if (require.main === module)
     await fs.writeFile(path.join(main, 'AutoRun.json'), flow);
     await fs.writeFile(path.join(alt, 'AutoRun.json'), otherFlow);
     const rows = await list();
-    assert.equal((await call('viewer', 'GET', 'models')).admin, false);
+    await call('viewer', 'GET', 'models', undefined, 403);
     assert.equal((await call('admin', 'GET', 'models')).admin, true);
     assert.equal(rows.length, 2);
     assert.equal(rows.find((x) => x.model === model).sources.length, 2);

@@ -40,7 +40,7 @@ const retiredCards = new Set(['030302', '03032002']);
 type AccountAction = {
   id: string;
   revision: number;
-  action: 'edit' | 'password' | 'lock' | 'unlock' | 'disableOtp';
+  action: 'edit' | 'password' | 'lock' | 'unlock' | 'disableOtp' | 'delete';
   name?: string;
   card?: string;
   password?: string;
@@ -60,6 +60,7 @@ const displayName = (value: unknown) => {
 };
 
 type State = {
+  deleted?: boolean;
   cardCipher?: string;
   suspended?: boolean;
   seededFrom?: string;
@@ -221,19 +222,41 @@ export class VisionOtpService implements OnModuleInit {
   }
   private async passwordForAdmin(value: unknown) {
     if (value === '1') return undefined;
-    if (!validPassword(value) || value.trim().length < 8)
-      throw new BadRequestException('Mật khẩu mới cần từ 8 đến 128 ký tự.');
+    if (!validPassword(value))
+      throw new BadRequestException('Mật khẩu không được để trống hoặc dài quá 256 ký tự.');
     return hashPassword(value);
   }
 
   async manage(input: AccountAction, by: string) {
     if (!validId(input?.id)) throw new BadRequestException();
     const row = await this.repo.findOneBy({ id: input.id });
-    if (!row || row.revision !== input.revision)
+    if (!row || row.state.deleted || row.revision !== input.revision)
       throw new ConflictException('Tài khoản vừa thay đổi. Hãy làm mới danh sách.');
     const state: State = { ...row.state, by, updated: new Date().toISOString() };
     if (state.cardOnly) throw new BadRequestException('Thẻ cũ đã ngừng sử dụng.');
+    if (input.action === 'password' || (input.action === 'edit' && input.password !== undefined)) {
+      state.passwordHash = await this.passwordForAdmin(input.password);
+      state.failures = 0;
+      state.lockedUntil = 0;
+    }
     switch (input.action) {
+      case 'delete':
+        // Keep only a revision and seed marker so stale requests and bootstrap cannot restore access.
+        await this.update(row, {
+          deleted: true,
+          seededFrom: state.seededFrom,
+          by,
+          updated: state.updated,
+          active: false,
+          name: '',
+          secret: '',
+          pendingUntil: 0,
+          enrollment: '',
+          lastStep: -1,
+          failures: 0,
+          lockedUntil: 0,
+        });
+        return { saved: true };
       case 'edit': {
         const name = displayName(input.name);
         if (!name) throw new BadRequestException('Tên không hợp lệ.');
@@ -267,9 +290,6 @@ export class VisionOtpService implements OnModuleInit {
         break;
       }
       case 'password':
-        state.passwordHash = await this.passwordForAdmin(input.password);
-        state.failures = 0;
-        state.lockedUntil = 0;
         break;
       case 'disableOtp':
         if (state.suspended || state.otpExempt)
@@ -300,7 +320,7 @@ export class VisionOtpService implements OnModuleInit {
   async list() {
     const key = await this.key(true);
     return (await this.repo.find())
-      .filter(({ state }) => !state.cardOnly)
+      .filter(({ state }) => !state.cardOnly && !state.deleted)
       .map(({ id, state, revision }) => ({
         card: state.cardCipher ? this.unseal(key, 'card/' + id, state.cardCipher) : null,
         initialPassword: state.passwordHash === undefined,
@@ -330,7 +350,9 @@ export class VisionOtpService implements OnModuleInit {
     const key = await this.key(true);
     const id = this.cardId(key, card);
     const account = await this.repo.findOneBy({ id });
-    if (input.create && account)
+    if (account?.state.deleted && input.create !== true)
+      throw new ConflictException('Tài khoản đã bị xóa. Hãy tạo tài khoản mới.');
+    if (input.create && account && !account.state.deleted)
       throw new ConflictException('Mã thẻ đã tồn tại. Hãy chọn tài khoản trong danh sách.');
     if (input.id !== undefined && (input.id !== id || !account || account.revision !== input.revision))
       throw new ConflictException('Sai thẻ hoặc dữ liệu vừa thay đổi. Hãy làm mới danh sách.');
@@ -340,7 +362,8 @@ export class VisionOtpService implements OnModuleInit {
       throw new BadRequestException('Bật OTP từ danh sách tài khoản.');
     if (account?.state.active && !account.state.otpExempt)
       throw new ConflictException('Thẻ đã được cấp OTP. Thu hồi mã cũ trước khi cấp lại.');
-    const skipOtp = input.create === true && input.otpExempt === true && !account;
+    const skipOtp =
+      input.create === true && input.otpExempt === true && (!account || account.state.deleted === true);
     const secret = new Secret({ size: 20 });
     const state: State = {
       name,
@@ -382,7 +405,7 @@ export class VisionOtpService implements OnModuleInit {
   async revoke(input: { id: string; revision: number }, by: string) {
     if (!validId(input?.id)) throw new BadRequestException();
     const account = await this.repo.findOneBy({ id: input.id });
-    if (!account || account.revision !== input.revision)
+    if (!account || account.state.deleted || account.revision !== input.revision)
       throw new ConflictException('Hãy làm mới danh sách.');
     await this.update(account, {
       ...account.state,
@@ -403,6 +426,7 @@ export class VisionOtpService implements OnModuleInit {
     const account = await this.repo.findOneBy({ id: input.id });
     if (
       !account ||
+      account.state.deleted ||
       account.state.suspended ||
       account.state.active ||
       account.state.by !== by ||
@@ -418,16 +442,15 @@ export class VisionOtpService implements OnModuleInit {
     if (!card || retiredCards.has(card) || !validPassword(input.password)) throw new UnauthorizedException();
     if (
       input.newPassword !== undefined &&
-      (!validPassword(input.newPassword) ||
-        input.newPassword.trim().length < 8 ||
-        input.newPassword === input.password)
+      (!validPassword(input.newPassword) || input.newPassword === input.password)
     ) {
-      throw new BadRequestException('Mật khẩu mới phải khác mật khẩu cũ và có ít nhất 8 ký tự.');
+      throw new BadRequestException('Mật khẩu mới không được để trống và phải khác mật khẩu hiện tại.');
     }
     const key = await this.key();
     const account = await this.repo.findOneBy({ id: this.cardId(key, card) });
     if (
       !account?.state.active ||
+      account.state.deleted ||
       account.state.suspended ||
       account.state.cardOnly ||
       (!account.state.otpExempt && !validCode(input.code))

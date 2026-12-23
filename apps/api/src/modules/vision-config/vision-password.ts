@@ -3,7 +3,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 // The default applies only to accounts which have never set a password.
 export const initialPassword = '1';
 export const validPassword = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= 128;
+  typeof value === 'string' && value.length <= 256 && value.trim().length > 0;
 
 function derive(password: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {

@@ -209,7 +209,7 @@ if (require.main === module)
     assert.equal((await request('verify', { card, code }, 'guest')).status, 404);
     assert.equal((await login(undefined, code)).status, 401);
     assert.equal((await login('1', undefined)).status, 401);
-    assert.equal((await login('1', code, 'abc')).status, 400);
+    assert.equal((await login('1', code, '   ')).status, 400);
     assert.equal((await login('wrong', code, secretText)).status, 401);
     assert.equal((await login('1', 'oops', secretText)).status, 401);
     assert.equal(rows.get(id).state.passwordHash, undefined);
@@ -301,4 +301,100 @@ if (require.main === module)
     await f.reinitialize();
     assert.equal(await find('33'), undefined);
     assert.equal((await login('MOVE33', '1')).data.name, 'Moved');
+  });
+
+if (require.main === module)
+  test('create, reset, change and login accept one character and long passwords without truncation', async (t) => {
+    const f = await fixture();
+    t.after(f.close);
+    const { request } = f;
+    const card = 'LENGTH01';
+    const create = (password) =>
+      request('enroll', { create: true, card, name: 'Test', otpExempt: true, password });
+    const login = (password, newPassword) => request('login', { card, password, newPassword }, 'guest');
+    const reset = async (password) => {
+      const { id, revision } = (await request('accounts')).data.find((r) => r.card === card);
+      return request('manage', { id, revision, action: 'password', password });
+    };
+    const long = 'a'.repeat(255) + 'b';
+    assert.equal((await create('')).status, 400);
+    assert.equal((await create('x')).status, 201);
+    assert.equal((await login('x')).status, 200);
+    assert.equal((await reset('  ')).status, 400);
+    assert.equal((await reset(long + 'c')).status, 400);
+    assert.equal((await login('x', long + 'c')).status, 400);
+    assert.equal((await reset(long)).status, 201);
+    assert.equal((await login(long.slice(0, 128))).status, 401);
+    assert.equal((await login(long, 'y')).status, 200);
+    assert.equal((await login('y', 'y')).status, 400);
+    assert.equal((await login('y', long)).status, 200);
+    assert.equal((await login(long)).status, 200);
+    assert.equal((await reset('2')).status, 201);
+    assert.equal((await login('2')).status, 200);
+  });
+
+if (require.main === module)
+  test('admin edits credentials together, deletes a seeded account permanently and can provision a fresh one', async (t) => {
+    const f = await fixture();
+    t.after(f.close);
+    const { request } = f;
+    const find = async (card) => (await request('accounts')).data.find((a) => a.card === card);
+    const original = await find('33');
+    const card = 'EDIT33';
+    const login = (password) => request('login', { card, password }, 'guest');
+    const edit = {
+      id: original.id,
+      revision: original.revision,
+      action: 'edit',
+      card,
+      name: 'Edited',
+      password: 'sample-new',
+    };
+    assert.equal((await request('manage', edit, 'viewer')).status, 403);
+    assert.equal((await request('manage', { ...edit, password: '' })).status, 400);
+    assert.ok(await find('33'));
+    assert.equal((await request('manage', edit)).status, 201);
+    const current = await find(card);
+    assert.equal(current.initialPassword, false);
+    assert.equal(current.passwordHash, undefined);
+    assert.equal(current.password, undefined);
+    assert.equal(
+      (
+        await request('manage', {
+          id: current.id,
+          revision: current.revision,
+          action: 'edit',
+          name: 'Updated',
+        })
+      ).status,
+      201,
+    );
+    assert.equal((await login('1')).status, 401);
+    assert.equal((await login('sample-new')).data.name, 'Updated');
+    const remove = { id: current.id, revision: current.revision, action: 'delete' };
+    assert.equal((await request('manage', remove)).status, 409);
+    remove.revision = (await find(card)).revision;
+    assert.equal((await request('manage', remove, 'viewer')).status, 403);
+    assert.equal((await request('manage', remove)).status, 201);
+    await f.reinitialize();
+    assert.equal(await find('33'), undefined);
+    assert.equal(await find(card), undefined);
+    assert.equal((await login('sample-new')).status, 401);
+    const record = f.rows.get(current.id);
+    assert.equal(record.state.passwordHash, undefined);
+    assert.equal(record.state.cardCipher, undefined);
+    assert.equal(record.state.secret, '');
+    assert.equal(
+      (await request('manage', { ...remove, revision: record.revision, action: 'unlock' })).status,
+      409,
+    );
+    assert.equal((await request('enroll', { card, name: 'Old' })).status, 409);
+    assert.equal(
+      (await request('enroll', { card, name: 'Fresh', create: true, otpExempt: true, password: 'different' }))
+        .status,
+      201,
+    );
+    assert.equal((await request('manage', remove)).status, 409);
+    assert.equal((await login('sample-new')).status, 401);
+    assert.equal((await login('different')).data.name, 'Fresh');
   });

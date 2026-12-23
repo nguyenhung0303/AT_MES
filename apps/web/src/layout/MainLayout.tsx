@@ -7,7 +7,8 @@ import { Avatar, Badge, Breadcrumb, Button, Dropdown, Empty, Layout, List, Menu,
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { clearSession, getUser, isAdmin } from '../auth';
+import { clearSession, getUser, apiFetch } from '../auth';
+import { API_BASE } from '../config';
 import { LANG_LABEL, type Lang } from '../i18n/translations';
 import { useI18n } from '../i18n/useI18n';
 import { SafetyOutlined } from '@ant-design/icons'; 
@@ -22,6 +23,18 @@ export default function MainLayout() {
   const { pathname } = useLocation();
   const { t, lang, setLang } = useI18n();
   const user = getUser() ?? '';
+  const access = useQuery({
+    queryKey: ['admin-access', user],
+    queryFn: async () => {
+      const result = await apiFetch(API_BASE + '/vision-config/access');
+      if (!result.ok) throw new Error('Could not check permissions');
+      return (await result.json()).admin === true;
+    },
+    retry: 1,
+    gcTime: 0,
+    refetchInterval: 60000,
+  });
+  const admin = access.data === true && !access.isError;
   const [now, setNow] = useState(() => dayjs());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(dayjs()), 30000);
@@ -75,14 +88,14 @@ export default function MainLayout() {
   { key: '/dashboard', icon: <DashboardOutlined />, label: t('menu.dashboard') },
   { key: '/ccd/results', icon: <SearchOutlined />, label: t('menu.search') },
   { key: '/files', icon: <FolderOpenOutlined />, label: t('menu.files') },
-  { key: '/vision-config', icon: <ControlOutlined />, label: t('menu.config') },
-  ...(isAdmin()
+  ...(admin
     ? [{
         key: '/admin',
         icon: <SafetyOutlined />,
         label: t('menu.admin'),
         children: [
           { key: '/admin/data', label: t('admin.data') },
+          { key: '/admin/vision-config', icon: <ControlOutlined />, label: t('menu.config') },
           { key: '/admin/settings', label: t('admin.settings') },
         ],
       }]
@@ -95,7 +108,9 @@ export default function MainLayout() {
     : pathname === '/admin'
       ? '/admin/data'
       : pathname;
-  const currentLabel = pathname.startsWith('/admin/settings')
+  const currentLabel = pathname === '/admin/vision-config'
+    ? t('menu.config')
+    : pathname.startsWith('/admin/settings')
     ? t('admin.settings')
     : pathname.startsWith('/admin')
       ? t('admin.data')
@@ -148,7 +163,7 @@ export default function MainLayout() {
           mode="inline"
           items={items}
           selectedKeys={[selectedKey]}
-          defaultOpenKeys={pathname.startsWith('/admin') ? ['/admin'] : []}
+          defaultOpenKeys={pathname.startsWith('/admin') || pathname === '/vision-config' || pathname === '/config.html' ? ['/admin'] : []}
           onClick={({ key }) => navigate(key)}
           style={{ borderInlineEnd: 0, padding: collapsed ? 4 : 12 }}
         />
@@ -194,9 +209,9 @@ export default function MainLayout() {
         <Content className="mes-content">
   <Breadcrumb
     style={{ marginBottom: 20 }}
-    items={[{ title: t('app.title') }, { title: currentLabel ?? '' }]}
+    items={[{ title: t('app.title') }, ...(pathname.startsWith('/admin/') ? [{title:t('menu.admin')}] : []), { title: currentLabel ?? '' }]}
   />
-  <Outlet />
+  <Outlet context={{ admin, pending: access.isPending }} />
 </Content>
       </Layout>
     </Layout>

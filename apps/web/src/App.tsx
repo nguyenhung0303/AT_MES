@@ -24,11 +24,12 @@ export default function App() {
             <Route path="/ccd/stats" element={<CcdStatsPage />} />
             <Route path="/ccd/results" element={<CycleResultPage />} />
             <Route path="/files" element={<FilesPage />} />
-            <Route path="/vision-config" element={<VisionConfigPage />} />
-            <Route path="/config.html" element={<Navigate to="/vision-config" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route element={<RequireAdmin />}>
               <Route path="/admin" element={<Navigate to="/admin/data" replace />} /> 
+              <Route path="/vision-config" element={<Navigate to="/admin/vision-config" replace />} />
+              <Route path="/config.html" element={<Navigate to="/admin/vision-config" replace />} />
+              <Route path="/admin/vision-config" element={<VisionConfigPage />} />
               <Route path="/admin/data" element={<AdminPage />} />
               <Route path="/admin/settings" element={<AdminSettingsPage />} />
             </Route>

@@ -17,6 +17,7 @@ import {
   message,
 } from 'antd';
 import {
+  DeleteOutlined,
   EditOutlined,
   KeyOutlined,
   LockOutlined,
@@ -65,6 +66,9 @@ export default function VisionOtp() {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  const [editingPassword, setEditingPassword] = useState(false);
+  const includePassword =
+    operation === 'create' || operation === 'password' || (operation === 'edit' && editingPassword);
   const [initial, setInitial] = useState(false);
   const [otp, setOtp] = useState(true);
   const [search, setSearch] = useState('');
@@ -74,6 +78,7 @@ export default function VisionOtp() {
   const [msg, holder] = message.useMessage();
   const actions = {
     create: s('Thêm tài khoản', 'Add account', '添加账号'),
+    delete: s('Xóa tài khoản', 'Delete account', '删除账号'),
     edit: s('Sửa tài khoản', 'Edit account', '编辑账号'),
     password: s('Đặt lại mật khẩu', 'Reset password', '重置密码'),
     qr: s('Cấp mã QR', 'Issue QR code', '签发二维码'),
@@ -96,6 +101,7 @@ export default function VisionOtp() {
   const save = s('Lưu', 'Save', '保存');
   const reset = () => {
     setOperation(undefined);
+    setEditingPassword(false);
     setAccount(undefined);
     setEnrollment(undefined);
     setName('');
@@ -134,11 +140,8 @@ export default function VisionOtp() {
   async function submit() {
     if (busy || !operation) return;
     const newPass = initial ? '1' : password;
-    if (!enrollment && (operation === 'create' || operation === 'password') && !initial) {
-      if (password.trim().length < 8)
-        return setError(
-          s('Mật khẩu cần ít nhất 8 ký tự.', 'Use at least 8 characters.', '密码至少需要 8 个字符。'),
-        );
+    if (!enrollment && includePassword && !initial) {
+      if (!password.trim()) return setError(s('Hãy nhập mật khẩu.', 'Enter a password.', '请输入密码。'));
       if (password !== repeat) return setError(s('Mật khẩu chưa khớp.', 'Passwords differ.', '密码不匹配。'));
     }
     setBusy(true);
@@ -171,7 +174,11 @@ export default function VisionOtp() {
       } else if (account) {
         const payload =
           operation === 'edit'
-            ? { name: name.trim(), card: card.trim() || undefined }
+            ? {
+                name: name.trim(),
+                card: card.trim() || undefined,
+                ...(editingPassword ? { password: newPass } : {}),
+              }
             : { password: newPass };
         await request('otp/manage', { ...ref(account), action: operation, ...payload });
         reset();
@@ -185,8 +192,13 @@ export default function VisionOtp() {
       setBusy(false);
     }
   }
-  async function change(item: Account, action: 'lock' | 'unlock' | 'revoke' | 'disableOtp') {
+  async function change(item: Account, action: 'lock' | 'unlock' | 'revoke' | 'disableOtp' | 'delete') {
     const details = {
+      delete: s(
+        'Mật khẩu và liên kết OTP sẽ bị xóa vĩnh viễn. Tài khoản sẽ không thể đăng nhập lại. Hãy đăng xuất các phiên đang mở trên máy trạm.',
+        'This permanently removes the password and OTP link and blocks future sign-ins. Sign out active sessions at the stations.',
+        '密码和验证器绑定将永久删除，该账号无法再次登录。请在工作站退出已有会话。',
+      ),
       lock: s(
         'Chặn đăng nhập mới. Hãy đăng xuất các phiên đã mở trên máy trạm.',
         'Block new logins. Sign out existing sessions at each station.',
@@ -210,7 +222,8 @@ export default function VisionOtp() {
     };
     if (
       !(await modal.confirm({
-        title: actions[action] + ' · ' + item.name,
+        title: actions[action] + ' · ' + item.name + (item.card ? ' (' + item.card + ')' : ''),
+        autoFocusButton: action === 'delete' ? 'cancel' : 'ok',
         content: details[action],
         cancelText: cancel,
         okText: actions[action],
@@ -220,7 +233,10 @@ export default function VisionOtp() {
       return;
     try {
       await request(action === 'revoke' ? 'otp/revoke' : 'otp/manage', { ...ref(item), action });
-      msg.success({ key: 'vision-account-saved', content: saved });
+      msg.success({
+        key: 'vision-account-saved',
+        content: action === 'delete' ? s('Đã xóa tài khoản', 'Account deleted', '账号已删除') : saved,
+      });
     } catch (e) {
       msg.error(notifyError(e));
     } finally {
@@ -282,7 +298,7 @@ export default function VisionOtp() {
         rowKey="id"
         loading={listing.isLoading}
         dataSource={data}
-        scroll={{ x: 970 }}
+        scroll={{ x: 1012 }}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         columns={[
           {
@@ -361,7 +377,7 @@ export default function VisionOtp() {
             title: s('Thao tác', 'Actions', '操作'),
             align: 'right',
             fixed: 'right',
-            width: 278,
+            width: 320,
             render: (_, a) => (
               <Space size={5}>
                 <Button
@@ -380,6 +396,13 @@ export default function VisionOtp() {
                 >
                   {a.suspended ? actions.unlock : actions.lock}
                 </Button>
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  title={actions.delete}
+                  aria-label={actions.delete}
+                  onClick={() => change(a, 'delete')}
+                />
               </Space>
             ),
           },
@@ -393,7 +416,9 @@ export default function VisionOtp() {
         }}
         closable={!busy}
         footer={null}
+        centered
         width={450}
+        styles={{ body: { maxHeight: '75vh', overflowY: 'auto', paddingRight: 6 } }}
         destroyOnHidden
       >
         <Form layout="vertical" onFinish={submit} autoComplete="off">
@@ -422,7 +447,7 @@ export default function VisionOtp() {
             </>
           ) : (
             <>
-              {account && (
+              {account && operation !== 'edit' && (
                 <Typography.Paragraph type="secondary">
                   {account.name} {account.card && ' · ' + account.card}
                 </Typography.Paragraph>
@@ -444,9 +469,9 @@ export default function VisionOtp() {
                         )
                       : operation === 'edit'
                         ? s(
-                            'Đổi mã thẻ sẽ giữ mật khẩu và liên kết OTP.',
-                            'Changing the card keeps the password and OTP link.',
-                            '换卡会保留密码和 OTP。',
+                            'Đổi mã thẻ vẫn giữ liên kết OTP.',
+                            'Changing the card keeps the OTP link.',
+                            '换卡会保留 OTP 绑定。',
                           )
                         : undefined
                   }
@@ -478,7 +503,42 @@ export default function VisionOtp() {
                   </Space>
                 </Form.Item>
               )}
-              {(operation === 'create' || operation === 'password') && (
+              {operation === 'edit' && account && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div>
+                    <Typography.Text strong>
+                      {s('Mật khẩu đang dùng', 'Current password', '当前密码')}
+                    </Typography.Text>
+                    <br />
+                    <Typography.Text type={account.initialPassword ? 'warning' : 'secondary'}>
+                      {account.initialPassword
+                        ? s('Mặc định (1)', 'Default (1)', '默认 (1)')
+                        : s('Đã đặt · Không thể xem lại', 'Set · Cannot be displayed', '已设置 · 无法查看')}
+                    </Typography.Text>
+                  </div>
+                  <Checkbox
+                    checked={editingPassword}
+                    onChange={(e) => {
+                      setEditingPassword(e.target.checked);
+                      setInitial(false);
+                      setPassword('');
+                      setRepeat('');
+                      setError('');
+                    }}
+                  >
+                    {s('Đổi mật khẩu', 'Change password', '修改密码')}
+                  </Checkbox>
+                </div>
+              )}
+              {includePassword && (
                 <>
                   <Form.Item>
                     <Checkbox
@@ -497,8 +557,7 @@ export default function VisionOtp() {
                       <Form.Item label={s('Mật khẩu mới', 'New password', '新密码')}>
                         <Input.Password
                           autoComplete="new-password"
-                          maxLength={128}
-                          placeholder={s('Ít nhất 8 ký tự', 'At least 8 characters', '至少 8 个字符')}
+                          maxLength={256}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                         />
@@ -506,7 +565,7 @@ export default function VisionOtp() {
                       <Form.Item label={s('Nhập lại mật khẩu', 'Confirm password', '确认密码')}>
                         <Input.Password
                           autoComplete="new-password"
-                          maxLength={128}
+                          maxLength={256}
                           value={repeat}
                           onChange={(e) => setRepeat(e.target.value)}
                         />

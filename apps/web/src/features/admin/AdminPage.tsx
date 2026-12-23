@@ -5,8 +5,7 @@ import {
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { Navigate } from 'react-router-dom';
-import { apiFetch, isAdmin } from '../../auth';
+import { apiFetch } from '../../auth';
 import { API_BASE } from '../../config';
 import { fetchProducts } from '../vision/ccdApi';
 
@@ -35,8 +34,6 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export default function AdminPage() {
-  if (!isAdmin()) return <Navigate to="/dashboard" replace />;
-
   const qc = useQueryClient();
   const [form, setForm] = useState<Filters>(EMPTY);
   const [applied, setApplied] = useState<Filters>(EMPTY);
