@@ -63,7 +63,7 @@ export default function VisionConfigPage() {
         <Typography.Title level={3}>{t('menu.config')}</Typography.Title>
         <Segmented value={tab} onChange={setTab} options={[
           {value: 'models', icon: <FolderOpenOutlined />, label: s('Theo model', 'Models', '按型号')},
-          ...(admin ? [{value: 'otp', icon: <KeyOutlined />, label: 'OTP VISION'}] : []),
+          ...(admin ? [{value: 'otp', icon: <KeyOutlined />, label: s('Tài khoản VISION', 'VISION accounts', 'VISION 账号')}] : []),
           {value: 'stations', icon: <DesktopOutlined />, label: s('Máy sản xuất', 'Stations', '生产设备')},
         ]} />
       </div>

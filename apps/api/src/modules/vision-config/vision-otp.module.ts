@@ -12,6 +12,8 @@ import {
   HttpException,
   Injectable,
   Module,
+  Logger,
+  OnModuleInit,
   Post,
   Req,
   ServiceUnavailableException,
@@ -28,11 +30,46 @@ import { Secret, TOTP } from 'otpauth';
 import { AdminGuard } from '../admin/admin.guard';
 import { Public } from '../auth/public.decorator';
 
+import { hashPassword, matchesPassword, validPassword } from './vision-password';
+
+type Login = { card: string; password: string; code?: string; newPassword?: string };
+
+const initialCards = new Set(['33', 'V1060530']);
+const retiredCards = new Set(['030302', '03032002']);
+
+type AccountAction = {
+  id: string;
+  revision: number;
+  action: 'edit' | 'password' | 'lock' | 'unlock' | 'disableOtp';
+  name?: string;
+  card?: string;
+  password?: string;
+};
+type Enrollment = {
+  card: string;
+  name: string;
+  create?: boolean;
+  otpExempt?: boolean;
+  password?: string;
+  id?: string;
+  revision?: number;
+};
+const displayName = (value: unknown) => {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name.length <= 64 && !/[:\x00-\x1f\x7f-\x9f]/.test(name) ? name : '';
+};
+
 type State = {
+  cardCipher?: string;
+  suspended?: boolean;
+  seededFrom?: string;
+  otpExempt?: boolean;
+  passwordHash?: string;
   name: string;
   by: string;
   updated: string;
   active: boolean;
+  cardOnly?: boolean;
   secret: string;
   pendingUntil: number;
   enrollment: string;
@@ -71,11 +108,57 @@ class OtpTransportGuard implements CanActivate {
 }
 
 @Injectable()
-export class VisionOtpService {
+export class VisionOtpService implements OnModuleInit {
   constructor(
     @InjectRepository(OtpAccount) private readonly repo: Repository<OtpAccount>,
     private readonly config: ConfigService,
   ) {}
+
+  // Existing revocations and password hashes survive a restart.
+  async onModuleInit() {
+    try {
+      const key = await this.key(true);
+      const accounts = await this.repo.find();
+      for (const card of initialCards) {
+        const id = this.cardId(key, card);
+        if (accounts.some((row) => row.state.seededFrom === id)) continue;
+        const account = await this.repo.findOneBy({ id });
+        const cardCipher = this.seal(key, 'card/' + id, card);
+        if (account) {
+          // Mark the original account once, preserving any administrator changes.
+          await this.update(account, { ...account.state, cardCipher, seededFrom: id });
+          continue;
+        }
+        await this.repo.insert({
+          id,
+          revision: 0,
+          state: {
+            cardCipher,
+            seededFrom: id,
+            name: 'Thẻ ' + card,
+            by: 'AT MES',
+            updated: new Date().toISOString(),
+            active: true,
+            otpExempt: true,
+            secret: '',
+            pendingUntil: 0,
+            enrollment: '',
+            lastStep: -1,
+            failures: 0,
+            lockedUntil: 0,
+          },
+        });
+      }
+      for (const card of retiredCards) {
+        const account = await this.repo.findOneBy({ id: this.cardId(key, card) });
+        if (account && (account.state.active || account.state.enrollment)) {
+          await this.revoke({ id: account.id, revision: account.revision }, 'AT MES');
+        }
+      }
+    } catch {
+      Logger.error('Không thể khởi tạo tài khoản VISION. Kiểm tra cơ sở dữ liệu và khóa OTP.', 'VisionOtp');
+    }
+  }
 
   // Named Docker volume, separate from PostgreSQL, VisionIncoming and VisionHistory.
   // Never substitute a new key for an existing collection if a mount disappears.
@@ -117,15 +200,13 @@ export class VisionOtpService {
       'base64',
     );
   }
-  private open(key: Buffer, id: string, sealed: string) {
+  private unseal(key: Buffer, id: string, sealed: string) {
     try {
       const data = Buffer.from(sealed, 'base64');
       const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
       decipher.setAAD(Buffer.from(id));
       decipher.setAuthTag(data.subarray(-16));
-      return Secret.fromBase32(
-        Buffer.concat([decipher.update(data.subarray(12, -16)), decipher.final()]).toString('ascii'),
-      );
+      return Buffer.concat([decipher.update(data.subarray(12, -16)), decipher.final()]).toString('ascii');
     } catch {
       throw unavailable();
     }
@@ -138,37 +219,144 @@ export class VisionOtpService {
     const changed = await this.repo.update({ id, revision }, { state, revision: revision + 1 });
     if (changed.affected !== 1) throw new ConflictException('Dữ liệu OTP vừa thay đổi. Vui lòng thử lại.');
   }
+  private async passwordForAdmin(value: unknown) {
+    if (value === '1') return undefined;
+    if (!validPassword(value) || value.trim().length < 8)
+      throw new BadRequestException('Mật khẩu mới cần từ 8 đến 128 ký tự.');
+    return hashPassword(value);
+  }
+
+  async manage(input: AccountAction, by: string) {
+    if (!validId(input?.id)) throw new BadRequestException();
+    const row = await this.repo.findOneBy({ id: input.id });
+    if (!row || row.revision !== input.revision)
+      throw new ConflictException('Tài khoản vừa thay đổi. Hãy làm mới danh sách.');
+    const state: State = { ...row.state, by, updated: new Date().toISOString() };
+    if (state.cardOnly) throw new BadRequestException('Thẻ cũ đã ngừng sử dụng.');
+    switch (input.action) {
+      case 'edit': {
+        const name = displayName(input.name);
+        if (!name) throw new BadRequestException('Tên không hợp lệ.');
+        state.name = name;
+        if (input.card !== undefined) {
+          const key = await this.key();
+          const card = cardText(input.card);
+          if (!card || retiredCards.has(card))
+            throw new BadRequestException('Mã thẻ không hợp lệ hoặc đã ngừng sử dụng.');
+          const id = this.cardId(key, card);
+          if (!state.cardCipher && id !== row.id)
+            throw new BadRequestException('Hãy nhập đúng mã thẻ cũ và lưu trước khi đổi mã.');
+          state.cardCipher = this.seal(key, 'card/' + id, card);
+          if (id !== row.id) {
+            if (await this.repo.findOneBy({ id })) throw new ConflictException('Mã thẻ đã tồn tại.');
+            if (state.secret) state.secret = this.seal(key, id, this.unseal(key, row.id, state.secret));
+            try {
+              const changed = await this.repo.update(
+                { id: row.id, revision: row.revision },
+                { id, state, revision: row.revision + 1 },
+              );
+              if (changed.affected !== 1) throw new ConflictException('Hãy làm mới danh sách.');
+            } catch (e) {
+              if ((e as { code?: string }).code === '23505')
+                throw new ConflictException('Mã thẻ đã tồn tại.');
+              throw e;
+            }
+            return { saved: true };
+          }
+        }
+        break;
+      }
+      case 'password':
+        state.passwordHash = await this.passwordForAdmin(input.password);
+        state.failures = 0;
+        state.lockedUntil = 0;
+        break;
+      case 'disableOtp':
+        if (state.suspended || state.otpExempt)
+          throw new ConflictException('Hãy mở khóa tài khoản và làm mới danh sách.');
+        state.otpExempt = true;
+        state.active = true;
+        state.secret = '';
+        state.enrollment = '';
+        state.pendingUntil = 0;
+        state.lastStep = -1;
+        break;
+      case 'lock':
+        state.suspended = true;
+        break;
+      case 'unlock':
+        state.suspended = false;
+        if (state.otpExempt) state.active = true;
+        state.failures = 0;
+        state.lockedUntil = 0;
+        break;
+      default:
+        throw new BadRequestException();
+    }
+    await this.update(row, state);
+    return { saved: true };
+  }
+
   async list() {
+    const key = await this.key(true);
     return (await this.repo.find())
+      .filter(({ state }) => !state.cardOnly)
       .map(({ id, state, revision }) => ({
+        card: state.cardCipher ? this.unseal(key, 'card/' + id, state.cardCipher) : null,
+        initialPassword: state.passwordHash === undefined,
+        suspended: !!state.suspended,
+        lockedUntil: state.lockedUntil,
         id,
         revision,
         name: state.name,
         by: state.by,
         updated: state.updated,
-        status: state.active ? 'active' : state.pendingUntil > Date.now() ? 'pending' : 'disabled',
+        otpExempt: !!state.otpExempt,
+        status: state.suspended
+          ? 'locked'
+          : state.active
+            ? 'active'
+            : state.pendingUntil > Date.now()
+              ? 'pending'
+              : 'disabled',
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
   }
-  async enroll(input: { card: string; name: string }, by: string) {
+  async enroll(input: Enrollment, by: string) {
     const card = cardText(input?.card);
-    const name = typeof input?.name === 'string' ? input.name.trim() : '';
-    if (!card || !name || name.length > 64 || /[:\x00-\x1f]/.test(name))
-      throw new BadRequestException('Nhập tên và mã thẻ hợp lệ.');
+    const name = displayName(input?.name);
+    if (retiredCards.has(card)) throw new BadRequestException('Thẻ này không được cấp QR.');
+    if (!card || !name) throw new BadRequestException('Nhập tên và mã thẻ hợp lệ.');
     const key = await this.key(true);
     const id = this.cardId(key, card);
     const account = await this.repo.findOneBy({ id });
-    if (account?.state.active)
+    if (input.create && account)
+      throw new ConflictException('Mã thẻ đã tồn tại. Hãy chọn tài khoản trong danh sách.');
+    if (input.id !== undefined && (input.id !== id || !account || account.revision !== input.revision))
+      throw new ConflictException('Sai thẻ hoặc dữ liệu vừa thay đổi. Hãy làm mới danh sách.');
+    if (account?.state.suspended) throw new ConflictException('Hãy mở khóa tài khoản trước.');
+    if (account?.state.cardOnly) throw new ConflictException('Thẻ nội bộ được quản lý riêng trên server.');
+    if (account?.state.otpExempt && input.id !== id)
+      throw new BadRequestException('Bật OTP từ danh sách tài khoản.');
+    if (account?.state.active && !account.state.otpExempt)
       throw new ConflictException('Thẻ đã được cấp OTP. Thu hồi mã cũ trước khi cấp lại.');
+    const skipOtp = input.create === true && input.otpExempt === true && !account;
     const secret = new Secret({ size: 20 });
     const state: State = {
       name,
       by,
       updated: new Date().toISOString(),
-      active: false,
-      secret: this.seal(key, id, secret.base32),
-      pendingUntil: Date.now() + 300000,
-      enrollment: randomUUID(),
+      active: skipOtp,
+      otpExempt: skipOtp,
+      seededFrom: account?.state.seededFrom,
+      cardCipher: this.seal(key, 'card/' + id, card),
+      passwordHash:
+        input.create && input.password !== undefined
+          ? await this.passwordForAdmin(input.password)
+          : account?.state.passwordHash,
+      secret: skipOtp ? '' : this.seal(key, id, secret.base32),
+      pendingUntil: skipOtp ? 0 : Date.now() + 300000,
+      enrollment: skipOtp ? '' : randomUUID(),
       lastStep: -1,
       failures: 0,
       lockedUntil: 0,
@@ -182,6 +370,7 @@ export class VisionOtpService {
         throw e;
       }
     }
+    if (skipOtp) return { saved: true };
     return {
       id,
       enrollment: state.enrollment,
@@ -214,6 +403,7 @@ export class VisionOtpService {
     const account = await this.repo.findOneBy({ id: input.id });
     if (
       !account ||
+      account.state.suspended ||
       account.state.active ||
       account.state.by !== by ||
       account.state.pendingUntil <= Date.now() ||
@@ -223,21 +413,47 @@ export class VisionOtpService {
       throw new ConflictException('Mã QR đã hết hạn hoặc đã thay đổi. Hãy cấp lại.');
     return this.consume(account, await this.key(), input.code, true);
   }
-  async verify(input: { card: string; code: string }) {
+  async verify(input: Login) {
     const card = cardText(input?.card);
-    if (!card || !validCode(input.code)) throw new UnauthorizedException();
+    if (!card || retiredCards.has(card) || !validPassword(input.password)) throw new UnauthorizedException();
+    if (
+      input.newPassword !== undefined &&
+      (!validPassword(input.newPassword) ||
+        input.newPassword.trim().length < 8 ||
+        input.newPassword === input.password)
+    ) {
+      throw new BadRequestException('Mật khẩu mới phải khác mật khẩu cũ và có ít nhất 8 ký tự.');
+    }
     const key = await this.key();
     const account = await this.repo.findOneBy({ id: this.cardId(key, card) });
-    if (!account?.state.active) throw new UnauthorizedException();
-    return this.consume(account, key, input.code, false);
+    if (
+      !account?.state.active ||
+      account.state.suspended ||
+      account.state.cardOnly ||
+      (!account.state.otpExempt && !validCode(input.code))
+    )
+      throw new UnauthorizedException();
+    return this.consume(account, key, input.code ?? '', false, input);
   }
-  private async consume(account: OtpAccount, key: Buffer, code: string, activate: boolean) {
+  private async consume(account: OtpAccount, key: Buffer, code: string, activate: boolean, login?: Login) {
     const state = account.state;
     const timestamp = Date.now();
     if (state.lockedUntil > timestamp) throw throttled();
-    const otp = this.otp(this.open(key, account.id, state.secret), state.name);
-    const delta = otp.validate({ token: code, timestamp, window: 1, afterCounter: state.lastStep });
-    if (delta === null) {
+    let lastStep = state.lastStep;
+    let validOtp = false;
+    if (state.otpExempt && login && !activate) {
+      validOtp = true;
+    } else {
+      const otp = this.otp(Secret.fromBase32(this.unseal(key, account.id, state.secret)), state.name);
+      const delta = otp.validate({ token: code, timestamp, window: 1, afterCounter: state.lastStep });
+      if (delta !== null) {
+        lastStep = otp.counter({ timestamp }) + delta;
+        validOtp = true;
+      }
+    }
+    // Validate the factors together. The atomic revision check below also protects password changes.
+    const accepted = activate || (login && (await matchesPassword(login.password, state.passwordHash)));
+    if (!validOtp || !accepted) {
       const block = state.failures >= 4;
       await this.update(account, {
         ...state,
@@ -248,18 +464,29 @@ export class VisionOtpService {
       if (activate) throw new BadRequestException('Mã xác nhận chưa đúng. Kiểm tra đồng hồ điện thoại.');
       throw new UnauthorizedException();
     }
+    const change = login?.newPassword;
+    const passwordUpdate = change === undefined ? {} : { passwordHash: await hashPassword(change) };
     // The revision check also serializes simultaneous logins on different CCDs.
     await this.update(account, {
       ...state,
+      ...passwordUpdate,
+      cardCipher:
+        state.cardCipher ?? (login ? this.seal(key, 'card/' + account.id, cardText(login.card)) : undefined),
       active: true,
       pendingUntil: 0,
       enrollment: '',
-      updated: activate ? new Date(timestamp).toISOString() : state.updated,
-      lastStep: otp.counter({ timestamp }) + delta,
+      updated: activate || change !== undefined ? new Date(timestamp).toISOString() : state.updated,
+      lastStep,
       failures: 0,
       lockedUntil: 0,
     });
-    return { verified: true };
+    if (activate) return { verified: true };
+    return {
+      verified: true,
+      name: state.name,
+      mode: state.otpExempt ? 'password' : 'password-otp',
+      passwordChanged: change !== undefined,
+    };
   }
 }
 
@@ -273,10 +500,16 @@ class VisionOtpController {
   list() {
     return this.service.list();
   }
+  @Post('manage')
+  @UseGuards(AdminGuard)
+  @Header('Cache-Control', 'no-store')
+  manage(@Body() body: AccountAction, @Req() req: Session) {
+    return this.service.manage(body, req.user.sub);
+  }
   @Post('enroll')
   @UseGuards(AdminGuard)
   @Header('Cache-Control', 'no-store')
-  enroll(@Body() body: { card: string; name: string }, @Req() req: Session) {
+  enroll(@Body() body: Enrollment, @Req() req: Session) {
     return this.service.enroll(body, req.user.sub);
   }
   @Post('confirm')
@@ -292,10 +525,10 @@ class VisionOtpController {
     return this.service.revoke(body, req.user.sub);
   }
   @Public()
-  @Post('verify')
+  @Post('login')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  verify(@Body() body: { card: string; code: string }) {
+  verify(@Body() body: Login) {
     return this.service.verify(body);
   }
 }

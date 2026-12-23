@@ -4,17 +4,28 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   Form,
   Input,
   Modal,
   QRCode,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
   message,
 } from 'antd';
-import { QrcodeOutlined, ReloadOutlined } from '@ant-design/icons';
+import {
+  EditOutlined,
+  KeyOutlined,
+  LockOutlined,
+  QrcodeOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  UnlockOutlined,
+  UserAddOutlined,
+} from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { getUser } from '../../auth';
 import { useI18n } from '../../i18n/useI18n';
@@ -23,16 +34,22 @@ import { request } from './configApi';
 type Account = {
   id: string;
   name: string;
-  status: 'pending' | 'active' | 'disabled';
+  card: string | null;
+  initialPassword: boolean;
+  otpExempt: boolean;
+  suspended: boolean;
+  status: 'pending' | 'active' | 'disabled' | 'locked';
+  lockedUntil: number;
   revision: number;
   updated: string;
   by: string;
 };
 type Enrollment = { id: string; uri: string; expires: number; enrollment: string };
+type Operation = 'create' | 'edit' | 'password' | 'qr';
+const ref = ({ id, revision }: Account) => ({ id, revision });
 export default function VisionOtp() {
   const { lang } = useI18n();
   const s = (vi: string, en: string, zh: string) => (lang === 'vi' ? vi : lang === 'zh' ? zh : en);
-  const secure = window.location.protocol === 'https:';
   const listing = useQuery({
     queryKey: ['vision-otp', getUser()],
     queryFn: () => request<Account[]>('otp/accounts'),
@@ -40,33 +57,65 @@ export default function VisionOtp() {
     gcTime: 0,
     refetchInterval: 30000,
   });
-  const [open, setOpen] = useState(false);
+  const [operation, setOperation] = useState<Operation>();
+  const [account, setAccount] = useState<Account>();
   const [enrollment, setEnrollment] = useState<Enrollment>();
   const [name, setName] = useState('');
   const [card, setCard] = useState('');
   const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [initial, setInitial] = useState(false);
+  const [otp, setOtp] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [modal, context] = Modal.useModal();
   const [msg, holder] = message.useMessage();
-  const issue = s('Cấp mã QR', 'Issue QR code', '签发二维码');
-  const revoke = s('Thu hồi', 'Revoke', '撤销');
-  const activate = s('Kích hoạt', 'Activate', '激活');
-  const labels = {
-    active: s('Đã kích hoạt', 'Active', '已启用'),
-    pending: s('Chờ xác nhận', 'Pending', '待确认'),
-    disabled: s('Chưa kích hoạt', 'Inactive', '未启用'),
+  const actions = {
+    create: s('Thêm tài khoản', 'Add account', '添加账号'),
+    edit: s('Sửa tài khoản', 'Edit account', '编辑账号'),
+    password: s('Đặt lại mật khẩu', 'Reset password', '重置密码'),
+    qr: s('Cấp mã QR', 'Issue QR code', '签发二维码'),
+    revoke: s('Thu hồi QR', 'Revoke QR', '撤销二维码'),
+    lock: s('Khóa', 'Lock', '锁定'),
+    unlock: s('Mở khóa', 'Unlock', '解锁'),
+    disableOtp: s('Tắt OTP', 'Disable OTP', '关闭 OTP'),
   };
+  const labels = {
+    active: s('Hoạt động', 'Active', '正常'),
+    pending: s('Chờ xác nhận', 'Pending', '待确认'),
+    disabled: s('Cần cấp QR', 'Needs QR', '需签发二维码'),
+    locked: s('Đã khóa', 'Locked', '已锁定'),
+  };
+  const saved = s('Đã lưu thay đổi', 'Changes saved', '已保存');
+  const cancel = s('Hủy', 'Cancel', '取消');
+  const activate = s('Kích hoạt', 'Activate', '激活');
+  const userLabel = s('Tên hiển thị', 'Display name', '显示名称');
+  const cardLabel = s('Mã thẻ', 'Card ID', '卡号');
+  const save = s('Lưu', 'Save', '保存');
   const reset = () => {
-    setOpen(false);
+    setOperation(undefined);
+    setAccount(undefined);
     setEnrollment(undefined);
     setName('');
     setCard('');
+    setPassword('');
+    setRepeat('');
     setCode('');
     setError('');
   };
-  const expiredMessage = s(
-    'QR đã hết hạn. Hãy cấp lại.',
+  function open(kind: Operation, item?: Account) {
+    reset();
+    setOperation(kind);
+    setAccount(item);
+    setName(item?.name ?? '');
+    setCard(item?.card ?? '');
+    setInitial(kind === 'create');
+    setOtp(true);
+  }
+  const expired = s(
+    'Mã QR đã hết hạn. Hãy cấp lại.',
     'QR expired. Issue a new code.',
     '二维码已过期，请重新签发。',
   );
@@ -75,178 +124,290 @@ export default function VisionOtp() {
     const timer = setTimeout(
       () => {
         reset();
-        void msg.warning(expiredMessage);
+        void msg.warning(expired);
       },
       Math.max(0, enrollment.expires - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [enrollment, msg, expiredMessage]);
+  }, [enrollment, expired, msg]);
+  const notifyError = (e: unknown) => (e instanceof Error ? e.message : String(e));
   async function submit() {
-    if (busy) return;
+    if (busy || !operation) return;
+    const newPass = initial ? '1' : password;
+    if (!enrollment && (operation === 'create' || operation === 'password') && !initial) {
+      if (password.trim().length < 8)
+        return setError(
+          s('Mật khẩu cần ít nhất 8 ký tự.', 'Use at least 8 characters.', '密码至少需要 8 个字符。'),
+        );
+      if (password !== repeat) return setError(s('Mật khẩu chưa khớp.', 'Passwords differ.', '密码不匹配。'));
+    }
     setBusy(true);
     setError('');
     try {
-      if (!enrollment) {
-        const result = await request<Enrollment>('otp/enroll', { name: name.trim(), card: card.trim() });
-        setCard('');
-        setEnrollment(result);
-      } else {
+      if (enrollment) {
         await request('otp/confirm', { id: enrollment.id, enrollment: enrollment.enrollment, code });
         reset();
         msg.success(
           s(
             'Đã kích hoạt. Dùng mã tiếp theo để đăng nhập VISION.',
-            'Activated. Use the next code to sign in.',
+            'Activated. Sign in with the next code.',
             '已激活，请使用下一组验证码登录。',
           ),
         );
+      } else if (operation === 'create' || operation === 'qr') {
+        const payload = account ? ref(account) : { create: true, otpExempt: !otp, password: newPass };
+        const result = await request<Enrollment | { saved: true }>('otp/enroll', {
+          ...payload,
+          name: name.trim(),
+          card: card.trim(),
+        });
+        setPassword('');
+        setRepeat('');
+        if ('uri' in result) setEnrollment(result);
+        else {
+          reset();
+          msg.success({ key: 'vision-account-saved', content: saved });
+        }
+      } else if (account) {
+        const payload =
+          operation === 'edit'
+            ? { name: name.trim(), card: card.trim() || undefined }
+            : { password: newPass };
+        await request('otp/manage', { ...ref(account), action: operation, ...payload });
+        reset();
+        msg.success({ key: 'vision-account-saved', content: saved });
       }
       await listing.refetch();
     } catch (e) {
-      setError((e as Error).message);
+      setError(notifyError(e));
       setCode('');
     } finally {
       setBusy(false);
     }
   }
-  async function disable(account: Account) {
+  async function change(item: Account, action: 'lock' | 'unlock' | 'revoke' | 'disableOtp') {
+    const details = {
+      lock: s(
+        'Chặn đăng nhập mới. Hãy đăng xuất các phiên đã mở trên máy trạm.',
+        'Block new logins. Sign out existing sessions at each station.',
+        '阻止新登录。请在工作站退出已有会话。',
+      ),
+      unlock: s(
+        'Cho phép đăng nhập lại theo cài đặt OTP hiện tại.',
+        'Restore access with the existing OTP policy.',
+        '按当前 OTP 设置恢复登录。',
+      ),
+      revoke: s(
+        'Mã cũ sẽ hết hiệu lực. Cần cấp QR mới để đăng nhập lại.',
+        'A new QR code will be required to sign in.',
+        '旧码将失效，需要重新签发二维码。',
+      ),
+      disableOtp: s(
+        'Liên kết Google Authenticator sẽ bị xóa. Người biết mã thẻ và mật khẩu có thể đăng nhập ngay.',
+        'Remove the Authenticator link and allow login with card and password alone.',
+        '解绑验证器，仅需卡号和密码即可登录。',
+      ),
+    };
     if (
       !(await modal.confirm({
-        title: revoke + ' · ' + account.name,
-        okText: revoke,
-        okButtonProps: { danger: true },
-        cancelText: s('Hủy', 'Cancel', '取消'),
-        content: s(
-          'Điện thoại cũ sẽ không thể đăng nhập mới trên các máy VISION. Cần cấp QR mới để đăng nhập lại.',
-          'Future sign-ins will require a new QR code on all VISION stations.',
-          '所有设备下次登录需要新的二维码。',
-        ),
+        title: actions[action] + ' · ' + item.name,
+        content: details[action],
+        cancelText: cancel,
+        okText: actions[action],
+        okButtonProps: { danger: action !== 'unlock' },
       }))
     )
       return;
     try {
-      await request('otp/revoke', { id: account.id, revision: account.revision });
-      msg.success(s('Đã thu hồi OTP', 'OTP revoked', '已撤销 OTP'));
+      await request(action === 'revoke' ? 'otp/revoke' : 'otp/manage', { ...ref(item), action });
+      msg.success({ key: 'vision-account-saved', content: saved });
     } catch (e) {
-      msg.error((e as Error).message);
+      msg.error(notifyError(e));
     } finally {
       await listing.refetch();
     }
   }
+  const data = (listing.data ?? []).filter((a) =>
+    (a.name + ' ' + (a.card ?? '')).toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const requiresCard =
+    operation === 'create' || operation === 'qr' || (operation === 'edit' && !!account?.card);
+  const button = enrollment
+    ? activate
+    : operation === 'qr' || (operation === 'create' && otp)
+      ? actions.qr
+      : operation === 'password'
+        ? actions.password
+        : save;
   return (
     <Card
-      title="Google Authenticator · VISION V3"
+      title={s('Tài khoản VISION', 'VISION accounts', 'VISION 账号')}
       extra={
-        <Space wrap>
+        <Space>
           <Button
             icon={<ReloadOutlined />}
             aria-label={s('Làm mới', 'Refresh', '刷新')}
             onClick={() => listing.refetch()}
             loading={listing.isFetching}
           />
-          <Button type="primary" icon={<QrcodeOutlined />} onClick={() => setOpen(true)}>
-            {issue}
+          <Button type="primary" icon={<UserAddOutlined />} onClick={() => open('create')}>
+            {actions.create}
           </Button>
         </Space>
       }
     >
       {context}
       {holder}
-      {!secure && (
-        <Typography.Paragraph type="secondary">
-          {s(
-            'HTTP không mã hóa dữ liệu OTP. Chỉ cấp mã trong mạng nội bộ tin cậy.',
-            'HTTP does not encrypt OTP data. Issue codes only on a trusted local network.',
-            'HTTP 不加密 OTP 数据。请仅在可信内网中签发二维码。',
-          )}
-        </Typography.Paragraph>
-      )}
-      <Typography.Paragraph type="secondary">
-        {s(
-          'Mỗi người quét một mã QR để dùng trên tất cả máy VISION. Khi đổi điện thoại, thu hồi mã cũ rồi cấp lại cho cùng thẻ.',
-          'One QR per person for all VISION stations. Revoke before replacing a phone.',
-          '每人一个二维码，适用于所有 VISION 设备。换手机时请先撤销。',
-        )}
-      </Typography.Paragraph>
-      {listing.error && <Alert showIcon type="error" title={listing.error.message} />}
+      <Space wrap style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder={s('Tìm theo tên hoặc mã thẻ', 'Search by name or card', '搜索姓名或卡号')}
+          style={{ width: 272 }}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Typography.Text type="secondary">
+          {window.location.protocol !== 'https:' &&
+            s(
+              'HTTP không mã hóa mật khẩu và OTP. Chỉ dùng trong mạng nội bộ tin cậy.',
+              'HTTP does not encrypt passwords or OTPs. Use only on a trusted LAN.',
+              'HTTP 不加密密码和 OTP，仅限可信内网。',
+            )}
+        </Typography.Text>
+      </Space>
+      {listing.error && <Alert type="error" title={listing.error.message} showIcon />}
       <Table<Account>
+        size="middle"
         rowKey="id"
         loading={listing.isLoading}
-        dataSource={listing.data ?? []}
-        scroll={{ x: 680 }}
+        dataSource={data}
+        scroll={{ x: 970 }}
+        pagination={{ pageSize: 10, hideOnSinglePage: true }}
         columns={[
-          { title: s('Người dùng', 'User', '用户'), dataIndex: 'name' },
           {
-            title: s('Trạng thái', 'Status', '状态'),
-            render: (_, item) => (
-              <Tag
-                color={item.status === 'active' ? 'green' : item.status === 'pending' ? 'gold' : 'default'}
-              >
-                {labels[item.status]}
-              </Tag>
+            title: s('Người dùng', 'User', '用户'),
+            dataIndex: 'name',
+            onCell: () => ({ style: { overflowWrap: 'anywhere' } }),
+            render: (_, a) => (
+              <div>
+                <Typography.Text strong>{a.name}</Typography.Text>
+                <br />
+                <Typography.Text type="secondary">
+                  {a.card || s('Chưa có mã thẻ', 'Card unknown', '未绑定卡号')}
+                </Typography.Text>
+              </div>
             ),
           },
-          { title: s('Quản trị viên', 'Admin', '管理员'), dataIndex: 'by' },
           {
+            width: 124,
+            title: s('Trạng thái', 'Status', '状态'),
+            render: (_, a) =>
+              a.lockedUntil > Date.now() && !a.suspended ? (
+                <Tag color="orange">{s('Tạm khóa', 'Temporary lock', '暂时锁定')}</Tag>
+              ) : (
+                <Tag color={a.status === 'active' ? 'green' : a.status === 'locked' ? 'red' : 'gold'}>
+                  {labels[a.status]}
+                </Tag>
+              ),
+          },
+          {
+            width: 112,
+            title: s('Mật khẩu', 'Password', '密码'),
+            render: (_, a) => (
+              <Typography.Text type={a.initialPassword ? 'warning' : 'secondary'}>
+                {a.initialPassword ? s('Mặc định', 'Default', '默认') : s('Đã đặt', 'Set', '已设置')}
+              </Typography.Text>
+            ),
+          },
+          {
+            title: 'OTP',
+            width: 154,
+            render: (_, a) => (
+              <Space>
+                <Switch
+                  size="small"
+                  aria-label={'OTP ' + a.name}
+                  checked={!a.otpExempt}
+                  disabled={a.suspended}
+                  onChange={(checked) => (checked ? open('qr', a) : change(a, 'disableOtp'))}
+                />
+                {!a.otpExempt &&
+                  !a.suspended &&
+                  (a.status === 'active' ? (
+                    <Button size="small" type="link" danger onClick={() => change(a, 'revoke')}>
+                      {actions.revoke}
+                    </Button>
+                  ) : (
+                    <Button size="small" type="link" icon={<QrcodeOutlined />} onClick={() => open('qr', a)}>
+                      {actions.qr}
+                    </Button>
+                  ))}
+              </Space>
+            ),
+          },
+          {
+            width: 142,
             title: s('Cập nhật', 'Updated', '更新时间'),
-            render: (_, item) => dayjs(item.updated).format('DD/MM/YYYY HH:mm'),
+            render: (_, a) => (
+              <div>
+                {dayjs(a.updated).format('DD/MM/YY HH:mm')}
+                <br />
+                <Typography.Text type="secondary">{a.by}</Typography.Text>
+              </div>
+            ),
           },
           {
             title: s('Thao tác', 'Actions', '操作'),
             align: 'right',
-            render: (_, item) => (
-              <Button danger disabled={item.status === 'disabled'} onClick={() => disable(item)}>
-                {revoke}
-              </Button>
+            fixed: 'right',
+            width: 278,
+            render: (_, a) => (
+              <Space size={5}>
+                <Button
+                  icon={<EditOutlined />}
+                  title={actions.edit}
+                  aria-label={actions.edit}
+                  onClick={() => open('edit', a)}
+                />
+                <Button icon={<KeyOutlined />} title={actions.password} onClick={() => open('password', a)}>
+                  {s('Đặt lại', 'Reset', '重置')}
+                </Button>
+                <Button
+                  icon={a.suspended ? <UnlockOutlined /> : <LockOutlined />}
+                  danger={!a.suspended}
+                  onClick={() => change(a, a.suspended ? 'unlock' : 'lock')}
+                >
+                  {a.suspended ? actions.unlock : actions.lock}
+                </Button>
+              </Space>
             ),
           },
         ]}
       />
       <Modal
-        title={enrollment ? name + ' · Google Authenticator' : issue}
-        open={open}
+        open={!!operation}
+        title={enrollment ? name + ' · Google Authenticator' : operation ? actions[operation] : ''}
         onCancel={() => {
           if (!busy) reset();
         }}
         closable={!busy}
         footer={null}
-        width={430}
+        width={450}
         destroyOnHidden
       >
         <Form layout="vertical" onFinish={submit} autoComplete="off">
-          {!enrollment ? (
-            <>
-              <Form.Item label={s('Tên người dùng trên điện thoại', 'Name on phone', '手机显示名称')}>
-                <Input autoFocus maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-              </Form.Item>
-              <Form.Item label={s('Mã thẻ đang dùng trong VISION', 'Existing VISION card', 'VISION 卡号')}>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  maxLength={48}
-                  value={card}
-                  onChange={(e) => setCard(e.target.value)}
-                />
-              </Form.Item>
-              <Typography.Paragraph type="secondary">
-                {s(
-                  'Kiểm tra đúng người và đúng mã thẻ trước khi cấp. Chỉ cho chủ thẻ xem mã QR.',
-                  'Check the card and its owner. Only the cardholder should scan this QR.',
-                  '请核对身份及卡号，仅限持卡人扫码。',
-                )}
-              </Typography.Paragraph>
-            </>
-          ) : (
+          {enrollment ? (
             <>
               <Typography.Paragraph>
                 {s(
-                  'Mở Google Authenticator, nhấn + rồi quét mã QR trong 5 phút. Không chia sẻ ảnh mã này.',
-                  'In Google Authenticator tap + and scan within 5 minutes. Keep the QR private.',
-                  '在 Google Authenticator 点击 +，5 分钟内扫码。请勿分享。',
+                  'Quét mã bằng Google Authenticator trong 5 phút. Chỉ cho chủ tài khoản xem QR.',
+                  'Scan in Google Authenticator within five minutes. Keep the QR private.',
+                  '请在五分钟内使用 Google Authenticator 扫码，请勿分享。',
                 )}
               </Typography.Paragraph>
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}>
-                <QRCode value={enrollment.uri} size={228} bgColor="#fff" color="#111" />
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+                <QRCode value={enrollment.uri} size={218} bgColor="#fff" color="#111" />
               </div>
               <Form.Item label={s('Mã xác nhận 6 số', '6-digit code', '6 位验证码')}>
                 <Input
@@ -259,17 +420,130 @@ export default function VisionOtp() {
                 />
               </Form.Item>
             </>
+          ) : (
+            <>
+              {account && (
+                <Typography.Paragraph type="secondary">
+                  {account.name} {account.card && ' · ' + account.card}
+                </Typography.Paragraph>
+              )}
+              {(operation === 'create' || operation === 'edit') && (
+                <Form.Item label={userLabel}>
+                  <Input autoFocus value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
+                </Form.Item>
+              )}
+              {(operation === 'create' || operation === 'edit' || (operation === 'qr' && !account?.card)) && (
+                <Form.Item
+                  label={cardLabel}
+                  extra={
+                    account && !account.card
+                      ? s(
+                          'Tài khoản cũ. Nhập mã thẻ hiện tại để liên kết hoặc đợi người dùng đăng nhập.',
+                          'Enter the original card or wait for the next login.',
+                          '请填写原卡号或等待用户下次登录。',
+                        )
+                      : operation === 'edit'
+                        ? s(
+                            'Đổi mã thẻ sẽ giữ mật khẩu và liên kết OTP.',
+                            'Changing the card keeps the password and OTP link.',
+                            '换卡会保留密码和 OTP。',
+                          )
+                        : undefined
+                  }
+                >
+                  <Input
+                    maxLength={48}
+                    value={card}
+                    onChange={(e) => setCard(e.target.value.toUpperCase())}
+                    placeholder={s('Chữ cái và số', 'Letters and numbers', '字母和数字')}
+                  />
+                </Form.Item>
+              )}
+              {operation === 'qr' && (
+                <Typography.Paragraph>
+                  {s(
+                    'Sau khi cấp QR, tài khoản chỉ đăng nhập được khi chủ thẻ xác nhận mã trên điện thoại.',
+                    'New sign-ins require confirmation after issuing the QR code.',
+                    '签发二维码后，请先验证手机验证码再登录。',
+                  )}
+                </Typography.Paragraph>
+              )}
+              {operation === 'create' && (
+                <Form.Item label="Google Authenticator">
+                  <Space>
+                    <Switch checked={otp} onChange={setOtp} />
+                    {otp
+                      ? s('Bật OTP', 'OTP enabled', '启用 OTP')
+                      : s('Chỉ dùng mã thẻ và mật khẩu', 'Card and password only', '仅卡号及密码')}
+                  </Space>
+                </Form.Item>
+              )}
+              {(operation === 'create' || operation === 'password') && (
+                <>
+                  <Form.Item>
+                    <Checkbox
+                      checked={initial}
+                      onChange={(e) => {
+                        setInitial(e.target.checked);
+                        setPassword('');
+                        setRepeat('');
+                      }}
+                    >
+                      {s('Dùng mật khẩu mặc định (1)', 'Use default password (1)', '使用默认密码 (1)')}
+                    </Checkbox>
+                  </Form.Item>
+                  {!initial ? (
+                    <>
+                      <Form.Item label={s('Mật khẩu mới', 'New password', '新密码')}>
+                        <Input.Password
+                          autoComplete="new-password"
+                          maxLength={128}
+                          placeholder={s('Ít nhất 8 ký tự', 'At least 8 characters', '至少 8 个字符')}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                      </Form.Item>
+                      <Form.Item label={s('Nhập lại mật khẩu', 'Confirm password', '确认密码')}>
+                        <Input.Password
+                          autoComplete="new-password"
+                          maxLength={128}
+                          value={repeat}
+                          onChange={(e) => setRepeat(e.target.value)}
+                        />
+                      </Form.Item>
+                    </>
+                  ) : (
+                    (operation === 'create' ? !otp : account?.otpExempt) && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 16 }}
+                        title={s(
+                          'Khi tắt OTP, hãy đặt mật khẩu riêng cho người dùng.',
+                          'Use a unique password when OTP is off.',
+                          '关闭 OTP 后请设置独立密码。',
+                        )}
+                      />
+                    )
+                  )}
+                </>
+              )}
+            </>
           )}
-          {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
-          <Button
-            type="primary"
-            block
-            htmlType="submit"
-            loading={busy}
-            disabled={enrollment ? code.length !== 6 : !card.trim() || !name.trim()}
-          >
-            {enrollment ? activate : issue}
-          </Button>
+          {error && <Alert showIcon type="error" title={error} style={{ marginBottom: 12 }} />}
+          <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button disabled={busy} onClick={reset}>
+              {cancel}
+            </Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={busy}
+              disabled={enrollment ? code.length !== 6 : !name.trim() || (requiresCard && !card.trim())}
+            >
+              {button}
+            </Button>
+          </Space>
         </Form>
       </Modal>
     </Card>
