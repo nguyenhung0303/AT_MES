@@ -57,10 +57,14 @@ export class OtpAccount {
 
 @Injectable()
 class OtpTransportGuard implements CanActivate {
+  constructor(private readonly config: ConfigService) {}
+
   canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest<Request>();
     // The production API is private. Both nginx listeners overwrite the client header.
-    if (!req.secure && req.headers['x-forwarded-proto'] !== 'https')
+    const proto = req.headers['x-forwarded-proto'];
+    const lanHttp = proto === 'http' && this.config.get<string>('VISION_OTP_ALLOW_HTTP') === 'true';
+    if (!req.secure && proto !== 'https' && !lanHttp)
       throw new ForbiddenException('Vui lòng sử dụng HTTPS để quản lý OTP.');
     return true;
   }

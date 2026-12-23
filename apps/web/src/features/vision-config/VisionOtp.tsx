@@ -36,7 +36,6 @@ export default function VisionOtp() {
   const listing = useQuery({
     queryKey: ['vision-otp', getUser()],
     queryFn: () => request<Account[]>('otp/accounts'),
-    enabled: secure,
     retry: false,
     gcTime: 0,
     refetchInterval: 30000,
@@ -82,23 +81,6 @@ export default function VisionOtp() {
     );
     return () => clearTimeout(timer);
   }, [enrollment, msg, expiredMessage]);
-  if (!secure)
-    return (
-      <Alert
-        type="warning"
-        showIcon
-        title={s('Quản lý OTP cần HTTPS', 'OTP management requires HTTPS', 'OTP 管理需要 HTTPS')}
-        description={
-          <a href="https://DESKTOP-TMLMDV6:5443/vision-config">
-            {s(
-              'Mở AT MES qua HTTPS và đăng nhập lại',
-              'Open AT MES over HTTPS and sign in again',
-              '通过 HTTPS 打开 AT MES 并重新登录',
-            )}
-          </a>
-        }
-      />
-    );
   async function submit() {
     if (busy) return;
     setBusy(true);
@@ -170,6 +152,15 @@ export default function VisionOtp() {
     >
       {context}
       {holder}
+      {!secure && (
+        <Typography.Paragraph type="secondary">
+          {s(
+            'HTTP không mã hóa dữ liệu OTP. Chỉ cấp mã trong mạng nội bộ tin cậy.',
+            'HTTP does not encrypt OTP data. Issue codes only on a trusted local network.',
+            'HTTP 不加密 OTP 数据。请仅在可信内网中签发二维码。',
+          )}
+        </Typography.Paragraph>
+      )}
       <Typography.Paragraph type="secondary">
         {s(
           'Mỗi người quét một mã QR để dùng trên tất cả máy VISION. Khi đổi điện thoại, thu hồi mã cũ rồi cấp lại cho cùng thẻ.',

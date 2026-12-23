@@ -16,7 +16,7 @@ const root =
 const { AuthGuard } = require(root + 'auth/auth.guard');
 const { VisionOtpModule, OtpAccount } = require(root + 'vision-config/vision-otp.module');
 
-async function fixture() {
+async function fixture(allowHttp = true) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vision-otp-'));
   const rows = new Map();
   const keyFile = path.join(dir, 'master.key');
@@ -41,7 +41,14 @@ async function fixture() {
     ],
   })
     .overrideProvider(ConfigService)
-    .useValue({ get: (k) => ({ ADMIN_USERS: 'operator-admin', VISION_OTP_KEY_FILE: keyFile })[k] })
+    .useValue({
+      get: (k) =>
+        ({
+          ADMIN_USERS: 'operator-admin',
+          VISION_OTP_KEY_FILE: keyFile,
+          VISION_OTP_ALLOW_HTTP: String(allowHttp),
+        })[k],
+    })
     .overrideProvider(getRepositoryToken(OtpAccount))
     .useValue(repository)
     .compile();
@@ -50,9 +57,9 @@ async function fixture() {
   await app.listen(0, '127.0.0.1');
   const url = await app.getUrl();
   const token = jwt.sign({ sub: 'operator-admin' });
-  async function request(route, body, user = 'admin', secure = true) {
+  async function request(route, body, user = 'admin', proto = 'http') {
     const headers = { 'content-type': 'application/json' };
-    if (secure) headers['x-forwarded-proto'] = 'https';
+    if (proto) headers['x-forwarded-proto'] = proto;
     if (user !== 'guest')
       headers.authorization = 'Bearer ' + (user === 'admin' ? token : jwt.sign({ sub: 'viewer' }));
     const response = await fetch(url + '/api/vision-config/otp/' + route, {
@@ -76,7 +83,15 @@ async function fixture() {
 }
 module.exports = fixture;
 if (require.main === module)
-  test('admin enrollment, no HTTP, mandatory activation, single-use across stations, lockout and revocation', async (t) => {
+  test('HTTP is opt-in and the private API requires a recognized proxy protocol', async (t) => {
+    const f = await fixture(false);
+    t.after(f.close);
+    assert.equal((await f.request('accounts')).status, 403);
+    assert.equal((await f.request('verify', {}, 'guest')).status, 403);
+    assert.equal((await f.request('accounts', undefined, 'admin', 'https')).status, 200);
+  });
+if (require.main === module)
+  test('HTTP admin enrollment, mandatory activation, single-use across stations, lockout and revocation', async (t) => {
     const f = await fixture();
     t.after(f.close);
     const { request, rows } = f;

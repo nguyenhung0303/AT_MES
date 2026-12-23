@@ -1,15 +1,7 @@
 services:
-  api:
-    environment:
-      VISION_OTP_KEY_FILE: /run/vision-otp/master.key
-    volumes:
-      - vision_otp_keys:/run/vision-otp
   web:
     ports:
       - "5443:5443"
     volumes:
       - ./infra/docker/vision-tls.conf:/etc/nginx/conf.d/vision-tls.conf:ro
       - ./vision-tls:/etc/nginx/vision-tls:ro
-
-volumes:
-  vision_otp_keys:
