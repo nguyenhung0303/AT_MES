@@ -27,6 +27,7 @@ import dayjs from 'dayjs';
 import { getUser } from '../../auth';
 import { useI18n } from '../../i18n/useI18n';
 import { request } from './configApi';
+import ModelChangeLog from './ModelChangeLog';
 import ModelDiff from './ModelDiff';
 import './model-library.css';
 
@@ -388,24 +389,37 @@ export default function ModelLibrary() {
                     />
                   )}
                   <Tabs
-                    key={source}
-                    defaultActiveKey={
-                      before && before.config === pair.config && before.autoRun !== pair.autoRun
-                        ? 'autoRun'
-                        : 'config'
-                    }
-                    items={(['config', 'autoRun'] as const).map((key) => ({
-                      key,
-                      label: (
-                        <Space>
-                          {key === 'config' ? 'Config' : 'AutoRun'}
-                          {before && before[key] !== pair[key] && (
-                            <Tag color="blue">{s('Đã sửa', 'Changed', '已更改')}</Tag>
-                          )}
-                        </Space>
-                      ),
-                      children: <ModelDiff key={base} before={before?.[key]} after={pair[key]} />,
-                    }))}
+                    key={JSON.stringify([source, base])}
+                    items={[
+                      ...(before && base
+                        ? [
+                            {
+                              key: 'log',
+                              label: s('Nhật ký chỉnh sửa', 'Change log', '修改日志'),
+                              children: (
+                                <ModelChangeLog
+                                  before={before}
+                                  after={pair}
+                                  base={name(base)}
+                                  source={name(pick.source)}
+                                />
+                              ),
+                            },
+                          ]
+                        : []),
+                      ...(['config', 'autoRun'] as const).map((key) => ({
+                        key,
+                        label: (
+                          <Space>
+                            {key === 'config' ? 'Config' : 'AutoRun'}
+                            {before && before[key] !== pair[key] && (
+                              <Tag color="blue">{s('Đã sửa', 'Changed', '已更改')}</Tag>
+                            )}
+                          </Space>
+                        ),
+                        children: <ModelDiff key={base} before={before?.[key]} after={pair[key]} />,
+                      })),
+                    ]}
                   />
                 </>
               )}
