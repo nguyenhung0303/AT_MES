@@ -1,7 +1,7 @@
 // Run with Node 24 via node --test tests/modelChanges.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modelChanges } from '../src/features/vision-config/modelChanges.ts';
+import { displayValue, modelChanges } from '../src/features/vision-config/modelChanges.ts';
 
 const recipe = (list, CountPass = 0) => ({
   config: JSON.stringify({ CountPass, FOVs: [{ Id: 'f1', Name: 'FOV 1', Inspections: list }] }),
@@ -134,7 +134,7 @@ test('duplicate names do not trigger a guessed match and ID matches have priorit
   );
   assert.ok(renamed.some((r) => r.key === 'Name' && r.from === 'MARK' && r.to === 'new'));
 });
-test('group XY, width, rotation and score separately', () => {
+test('group moves, resize and rotation once per ROI while keeping score separate', () => {
   const a = mark('i'),
     b = mark('i', 160);
   Object.assign(b.ROI.Rectangle, { Y: 50, Width: 300, Angle: 75 });
@@ -143,8 +143,56 @@ test('group XY, width, rotation and score separately', () => {
   const rows = changes(recipe([a]), recipe([b]));
   assert.deepEqual(
     rows.map((r) => r.action),
-    ['move', 'move', 'resize', 'rotate', 'edit'],
+    ['edit', 'edit', 'edit', 'edit', 'edit'],
   );
-  assert.equal(new Set(rows.map((r) => r.summary)).size, 4);
+  assert.equal(new Set(rows.map((r) => r.summary)).size, 2);
+  assert.equal(rows[0].summary, 'Đã sửa ROI của MARK tại FOV 1');
+  assert.equal(displayValue(rows[0], rows[0].to), '160.00');
   assert.equal(rows.at(-1).summary, 'Đã sửa Shape Matching của MARK tại FOV 1');
+});
+test('SN movement is shown once without recalculated anchor or OC1/OC2 float noise', () => {
+  const sample = (next) =>
+    recipe([
+      {
+        ...mark('sn'),
+        Name: 'SN',
+        ROI: { Type: 0, Rectangle: { Y: next ? 670.55 : 751.85 } },
+        AnchorBaseline: {
+          LocalOffsetX: next ? 402.3250858759219 : 402.321561432831,
+          RawOffsetY: next ? -124.77 : -43.46,
+        },
+      },
+      {
+        Id: 'oc1',
+        Name: 'OC1',
+        ROI: { Type: 2, Circle: { CenterX: next ? 405.3478088801868 : 405.3478088801867 } },
+        AnchorBaseline: { RawOffsetX: next ? -755.691148964041 : -755.6911489640411 },
+      },
+      {
+        Id: 'oc2',
+        Name: 'OC2',
+        ROI: { Type: 2, Circle: { CenterX: next ? 3776.4197975304064 : 3776.419797530407 } },
+      },
+    ]);
+  const rows = changes(sample(false), sample(true));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].summary, 'Đã di chuyển ROI của SN tại FOV 1');
+  assert.deepEqual([rows[0].key, rows[0].from, rows[0].to], ['Y', '751.85', '670.55']);
+});
+test('ignore invisible coordinate differences but preserve real anchor and precision edits', () => {
+  const sample = (next) =>
+    recipe([
+      {
+        ...mark('a', next ? 1.004 : 1.002),
+        AnchorMode: next ? 1 : 0,
+        AnchorInspectionId: next ? 'B' : 'A',
+        ShapeMatching: { MinScore: next ? 0.85501 : 0.855 },
+      },
+    ]);
+  const rows = changes(sample(false), sample(true));
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ['AnchorMode', 'AnchorInspectionId', 'MinScore'],
+  );
+  assert.equal(displayValue(rows[2], rows[2].to), '0.85501');
 });

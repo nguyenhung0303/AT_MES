@@ -12,7 +12,7 @@ import {
   InfoCircleOutlined,
 } from '@ant-design/icons';
 import { useI18n } from '../../i18n/useI18n';
-import { modelChanges, type Change } from './modelChanges';
+import { displayValue, modelChanges, type Change } from './modelChanges';
 
 type Pair = { config: string | null; autoRun: string | null };
 type Props = { before: Pair; after: Pair; base: string; source: string };
@@ -42,11 +42,8 @@ function Entry({ items, lang }: { items: Change[]; lang: string }) {
         <strong>{title}</strong>
         {!compact && (
           <div className="ml-parameters">
-            {items.map(({ field, key, from, to }, i) => {
-              const geometry = action === 'move' || action === 'resize' || action === 'rotate';
-              const format = (v?: string) =>
-                v !== undefined && geometry && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : v;
-              const tiny = from !== to && format(from) === format(to);
+            {items.map((row, i) => {
+              const { field, key, from, to } = row;
               const added = lang === 'vi' ? 'Thêm mới' : lang === 'zh' ? '新增' : 'Added';
               const removed = lang === 'vi' ? 'Đã xóa' : lang === 'zh' ? '已删除' : 'Removed';
               return (
@@ -55,13 +52,13 @@ function Entry({ items, lang }: { items: Change[]; lang: string }) {
                   {from === undefined ? (
                     <small>{added}</small>
                   ) : (
-                    <del title={from}>{tiny ? from : format(from)}</del>
+                    <del title={from}>{displayValue(row, from)}</del>
                   )}
                   <ArrowRightOutlined />
                   {to === undefined ? (
                     <small>{removed}</small>
                   ) : (
-                    <ins title={to}>{tiny ? to : format(to)}</ins>
+                    <ins title={to}>{displayValue(row, to)}</ins>
                   )}
                 </span>
               );

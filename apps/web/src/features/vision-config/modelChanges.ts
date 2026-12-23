@@ -90,6 +90,20 @@ const algorithms = [
   'DeepOcrReading',
 ];
 const shapes = ['Rectangle', 'Polygon', 'Circle'];
+const roiFields = new Set(['X', 'Y', 'CenterX', 'CenterY', 'Width', 'Height', 'Radius', 'Angle']);
+
+// Compare geometry at the same precision as the log. The raw JSON and tooltips
+// still retain all digits, even for parameters outside the ROI.
+export function displayValue(row: Change, value?: string) {
+  if (value === undefined || !row.key || !roiFields.has(row.key) || !isRoiField(row)) return value;
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(2).replace(/^-0\.00$/, '0.00') : value;
+}
+
+function isRoiField(row: Change) {
+  return row.file === 'Config' && (row.path[2] === 'ROI' || row.path[2]?.startsWith('ROI · '));
+}
+
 const runtime = new Set([
   'CountPass',
   'CountFail',
@@ -198,7 +212,17 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
         limited = true;
         return;
       }
-      rows.push({ file, path, field, from, to, key });
+      const row: Change = { file, path, field, from, to, key };
+      if (
+        isRoiField(row) &&
+        key &&
+        roiFields.has(key) &&
+        from !== undefined &&
+        to !== undefined &&
+        (Math.abs(Number(from) - Number(to)) < 1e-9 || displayValue(row, from) === displayValue(row, to))
+      )
+        return;
+      rows.push(row);
     }
     function event(path: string[], action: Change['action'], summary: string, from?: string, to?: string) {
       if (rows.length >= limit) {
@@ -213,10 +237,12 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
     function describeInspection(start: number, path: string[]) {
       const [fov, inspection] = path;
       const where = tr(inspection + ' tại ' + fov, inspection + ' in ' + fov, fov + ' 的 ' + inspection);
+      const roiRows: Change[] = [];
       for (const row of rows.slice(start)) {
         if (row.summary) continue;
         const section = row.path[2];
-        if (section === 'ROI' || section?.startsWith('ROI · ')) {
+        if (isRoiField(row)) {
+          roiRows.push(row);
           const roi = section === 'ROI' ? 'ROI' : section.replace(' · ', ' ');
           const target = tr(roi + ' của ' + where, roi + ' of ' + where, where + ' 的 ' + roi);
           const k = row.key ?? '';
@@ -242,6 +268,19 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
             '已修改' + where + ' 的 ' + section,
           );
           if (row.path.length > 3) row.field = row.path.slice(3).join(' · ') + ' · ' + row.field;
+        }
+      }
+      // A drag can change both origin and size. Show one heading per inspection.
+      if (roiRows.some((row) => row.action !== roiRows[0].action)) {
+        const roi = roiRows[0].path[2].replace(' · ', ' ');
+        const summary = tr(
+          'Đã sửa ' + roi + ' của ' + where,
+          'Edited ' + roi + ' of ' + where,
+          where + ' 的 ' + roi + ' 已修改',
+        );
+        for (const row of roiRows) {
+          row.action = 'edit';
+          row.summary = summary;
         }
       }
     }
@@ -367,6 +406,9 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
         const group = key ? [...path, heading] : path;
         for (const child of new Set([...Object.keys(left), ...Object.keys(right)])) {
           if (!path.length && !key && slot === 'config' && runtime.has(child)) continue;
+          // VISION recalculates these offsets on ROI edits and anchor training.
+          // Explicit AnchorMode and AnchorInspectionId edits still appear.
+          if (parent === 'Inspections' && child === 'AnchorBaseline') continue;
           if (key === 'HsvColorFilter' && child === 'LastPixelCount') continue;
           if (child === 'Id' && (key === 'ROI' || parent === 'Inspections')) continue;
           if (
