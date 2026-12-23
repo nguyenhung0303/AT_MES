@@ -7,6 +7,8 @@ export type Change = {
   file: 'Config' | 'AutoRun';
   path: string[];
   field: string;
+  summary?: string;
+  action?: 'add' | 'remove' | 'identity' | 'move' | 'resize' | 'rotate' | 'edit';
   key?: string;
   from?: string;
   to?: string;
@@ -124,6 +126,28 @@ function indexItems(items: unknown[], key: string) {
   return entries;
 }
 
+// Match regenerated inspection IDs only when the name is unique on both sides
+// of this FOV and neither ID still has a match. Preserve the actual list order.
+function matchInspections(left: ReturnType<typeof indexItems>, right: ReturnType<typeof indexItems>) {
+  function names(entries: typeof left) {
+    const result = new Map<string, string>();
+    for (const [id, { item }] of entries) {
+      if (!isObject(item)) continue;
+      const name = named(item);
+      if (name) result.set(name, result.has(name) ? '' : id);
+    }
+    return result;
+  }
+  const oldNames = names(left),
+    newNames = names(right);
+  const aliases = new Map<string, string>();
+  for (const [name, newId] of newNames) {
+    const oldId = oldNames.get(name);
+    if (oldId && newId && !left.has(newId) && !right.has(oldId)) aliases.set(newId, oldId);
+  }
+  return new Map([...right].map(([id, entry]) => [aliases.get(id) ?? id, entry]));
+}
+
 export function modelChanges(before: Pair, after: Pair, lang: Lang) {
   const tr = (vi: string, en: string, zh: string) => (lang === 'vi' ? vi : lang === 'zh' ? zh : en);
   function label(key: string) {
@@ -134,6 +158,7 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
       .replace(/^Qr /, 'QR ');
     return words ? tr(words[0], raw, words[1]) : raw;
   }
+  const algorithmNames = new Set(algorithms.map(label));
   const rows: Change[] = [];
   let limited = false;
   const limit = 2000;
@@ -175,6 +200,51 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
       }
       rows.push({ file, path, field, from, to, key });
     }
+    function event(path: string[], action: Change['action'], summary: string, from?: string, to?: string) {
+      if (rows.length >= limit) {
+        limited = true;
+        return;
+      }
+      rows.push({ file, path, action, summary, field: summary, from, to });
+    }
+
+    // Label only fields belonging to this inspection. Keep the full parameter
+    // values in the change record for search and precision tooltips.
+    function describeInspection(start: number, path: string[]) {
+      const [fov, inspection] = path;
+      const where = tr(inspection + ' tại ' + fov, inspection + ' in ' + fov, fov + ' 的 ' + inspection);
+      for (const row of rows.slice(start)) {
+        if (row.summary) continue;
+        const section = row.path[2];
+        if (section === 'ROI' || section?.startsWith('ROI · ')) {
+          const roi = section === 'ROI' ? 'ROI' : section.replace(' · ', ' ');
+          const target = tr(roi + ' của ' + where, roi + ' of ' + where, where + ' 的 ' + roi);
+          const k = row.key ?? '';
+          if (['X', 'Y', 'CenterX', 'CenterY'].includes(k)) {
+            row.action = 'move';
+            row.summary = tr('Đã di chuyển ' + target, 'Moved ' + target, '已移动' + target);
+          } else if (['Width', 'Height', 'Radius'].includes(k)) {
+            row.action = 'resize';
+            row.summary = tr('Đã đổi kích thước ' + target, 'Resized ' + target, '已调整大小 ' + target);
+          } else if (k === 'Angle') {
+            row.action = 'rotate';
+            row.summary = tr('Đã xoay ' + target, 'Rotated ' + target, '已旋转' + target);
+          } else {
+            row.action = 'edit';
+            row.summary = tr('Đã sửa ' + target, 'Edited ' + target, '已修改' + target);
+          }
+          if (row.path.length > 4) row.field = row.path.slice(4).join(' · ') + ' · ' + row.field;
+        } else if (section && algorithmNames.has(section)) {
+          row.action = 'edit';
+          row.summary = tr(
+            'Đã sửa ' + section + ' của ' + where,
+            'Edited ' + section + ' of ' + where,
+            '已修改' + where + ' 的 ' + section,
+          );
+          if (row.path.length > 3) row.field = row.path.slice(3).join(' · ') + ' · ' + row.field;
+        }
+      }
+    }
     function walk(a: unknown, b: unknown, path: string[], key: string, parent = '') {
       if (a === b || (a == null && b == null)) return;
       if (rows.length >= limit || path.length > 48) {
@@ -182,8 +252,9 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
         return;
       }
       if ((Array.isArray(a) || a == null) && (Array.isArray(b) || b == null)) {
-        const left = indexItems(a ?? [], key),
-          right = indexItems(b ?? [], key);
+        const left = indexItems(a ?? [], key);
+        const indexed = indexItems(b ?? [], key);
+        const right = key === 'Inspections' ? matchInspections(left, indexed) : indexed;
         const shared = [...left.keys()].filter((id) => right.has(id));
         const sequence = [...right.keys()].filter((id) => left.has(id));
         if (key !== 'Connections' && shared.some((id, i) => sequence[i] !== id)) {
@@ -218,7 +289,24 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
               : title
             : label(key) + ' ' + index;
           if (!previous || !next) {
-            if (key === 'Connections' && obj) {
+            if (key === 'Inspections' && obj) {
+              const fov = path[0];
+              const subject = tr(
+                'mục kiểm tra ' + heading + ' tại ' + fov,
+                'inspection ' + heading + ' in ' + fov,
+                fov + ' 的检测项 ' + heading,
+              );
+              const summary = next
+                ? tr('Đã thêm ' + subject, 'Added ' + subject, '已添加' + subject)
+                : tr('Đã xóa ' + subject, 'Removed ' + subject, '已删除' + subject);
+              event(
+                path,
+                next ? 'add' : 'remove',
+                summary,
+                previous ? heading : undefined,
+                next ? heading : undefined,
+              );
+            } else if (key === 'Connections' && obj) {
               const names = next ? newNames : oldNames;
               const node = (v: unknown) => names.get(String(v)) ?? String(v);
               const link =
@@ -227,9 +315,23 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
             } else {
               const text = title || value(key, item.item, parent);
               add(path, title ? label(key) : heading, previous ? text : undefined, next ? text : undefined);
-              if (obj && key === 'Inspections' && obj.ROI)
-                walk(previous ? obj.ROI : null, next ? obj.ROI : null, [...path, heading], 'ROI');
             }
+          } else if (obj && key === 'Inspections' && isObject(previous.item)) {
+            const group = [...path, heading];
+            const start = rows.length;
+            if (previous.item.Id !== obj.Id) {
+              event(
+                group,
+                'identity',
+                tr(
+                  heading + ' tại ' + path[0] + ' có cùng tên nhưng khác ID',
+                  heading + ' in ' + path[0] + ' has the same name but a different ID',
+                  path[0] + ' 的 ' + heading + ' 名称相同，ID 不同',
+                ),
+              );
+            }
+            walk(previous.item, next.item, group, '', key);
+            describeInspection(start, group);
           } else if (obj) walk(previous.item, next.item, [...path, heading], '', key);
           else walk(previous.item, next.item, path, heading, key);
         }
@@ -242,13 +344,39 @@ export function modelChanges(before: Pair, after: Pair, lang: Lang) {
         if (key === 'ROI') {
           const name = named(right) || named(left);
           if (name && name !== 'ROI') heading += ' · ' + name;
+          if (!a || !b) {
+            const shape = value('Type', (b ? right : left).Type, 'ROI');
+            const roi = heading + (shape ? ' (' + shape + ')' : '');
+            const target = tr(
+              roi + ' của ' + path[1] + ' tại ' + path[0],
+              roi + ' of ' + path[1] + ' in ' + path[0],
+              path[0] + ' 的 ' + path[1] + ' · ' + roi,
+            );
+            event(
+              path,
+              b ? 'add' : 'remove',
+              b
+                ? tr('Đã thêm ' + target, 'Added ' + target, '已添加' + target)
+                : tr('Đã xóa ' + target, 'Removed ' + target, '已删除' + target),
+              a ? shape : undefined,
+              b ? shape : undefined,
+            );
+            return;
+          }
         }
         const group = key ? [...path, heading] : path;
         for (const child of new Set([...Object.keys(left), ...Object.keys(right)])) {
           if (!path.length && !key && slot === 'config' && runtime.has(child)) continue;
           if (key === 'HsvColorFilter' && child === 'LastPixelCount') continue;
-          if (key === 'ROI' && child === 'Id') continue;
-          if (key === 'ROI' && child === 'Name' && (!a || !b)) continue;
+          if (child === 'Id' && (key === 'ROI' || parent === 'Inspections')) continue;
+          if (
+            key === 'ROI' &&
+            left.Type != null &&
+            right.Type != null &&
+            left.Type !== right.Type &&
+            shapes.includes(child)
+          )
+            continue;
           walk(
             Object.hasOwn(left, child) ? left[child] : undefined,
             Object.hasOwn(right, child) ? right[child] : undefined,

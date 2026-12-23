@@ -92,3 +92,59 @@ test('missing files and identical data', () => {
   assert.deepEqual(changes(a, a), []);
   assert.equal(changes(a, { ...a, autoRun: '{}' })[0].to, 'AutoRun.json');
 });
+
+const mark = (id, x = 150) =>
+  inspect(
+    id,
+    { Id: 'new-roi', Name: 'ROI', Type: 0, Rectangle: { X: x, Y: 20, Width: 250, Height: 75, Angle: 0 } },
+    { Name: 'MARK' },
+  );
+test('whole MARK add/delete and ROI-only delete each have a single unambiguous entry', () => {
+  const full = recipe([mark('i')]);
+  const empty = recipe([]);
+  const del = changes(full, empty);
+  assert.equal(del.length, 1);
+  assert.equal(del[0].summary, 'Đã xóa mục kiểm tra MARK tại FOV 1');
+  const added = changes(empty, full);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].action, 'add');
+  const removed = changes(full, recipe([{ ...mark('i'), ROI: null }]));
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0].summary, 'Đã xóa ROI (Chữ nhật) của MARK tại FOV 1');
+});
+test('a unique name with regenerated inspection ID shows the ID change and actual differences', () => {
+  const rows = changes(recipe([mark('old')]), recipe([mark('new', 180.12345678)]));
+  assert.deepEqual(
+    rows.map((r) => r.action),
+    ['identity', 'move'],
+  );
+  assert.equal(rows[1].to, '180.12345678');
+  assert.equal(rows[1].summary, 'Đã di chuyển ROI của MARK tại FOV 1');
+});
+test('duplicate names do not trigger a guessed match and ID matches have priority', () => {
+  const rows = changes(recipe([mark('a'), mark('b')]), recipe([mark('a'), mark('c')]));
+  assert.deepEqual(
+    rows.map((r) => r.action),
+    ['add', 'remove'],
+  );
+  const renamed = changes(recipe([mark('a')]), recipe([{ ...mark('a'), Name: 'new' }, mark('b')]));
+  assert.equal(
+    renamed.some((r) => r.action === 'identity'),
+    false,
+  );
+  assert.ok(renamed.some((r) => r.key === 'Name' && r.from === 'MARK' && r.to === 'new'));
+});
+test('group XY, width, rotation and score separately', () => {
+  const a = mark('i'),
+    b = mark('i', 160);
+  Object.assign(b.ROI.Rectangle, { Y: 50, Width: 300, Angle: 75 });
+  a.ShapeMatching = { MinScore: 0.8 };
+  b.ShapeMatching = { MinScore: 0.85 };
+  const rows = changes(recipe([a]), recipe([b]));
+  assert.deepEqual(
+    rows.map((r) => r.action),
+    ['move', 'move', 'resize', 'rotate', 'edit'],
+  );
+  assert.equal(new Set(rows.map((r) => r.summary)).size, 4);
+  assert.equal(rows.at(-1).summary, 'Đã sửa Shape Matching của MARK tại FOV 1');
+});

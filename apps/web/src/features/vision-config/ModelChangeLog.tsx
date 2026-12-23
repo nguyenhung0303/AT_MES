@@ -1,11 +1,77 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, Empty, Input } from 'antd';
-import { SearchOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import {
+  SearchOutlined,
+  ArrowRightOutlined,
+  DeleteOutlined,
+  PlusOutlined,
+  DragOutlined,
+  ExpandOutlined,
+  RotateRightOutlined,
+  EditOutlined,
+  InfoCircleOutlined,
+} from '@ant-design/icons';
 import { useI18n } from '../../i18n/useI18n';
-import { modelChanges } from './modelChanges';
+import { modelChanges, type Change } from './modelChanges';
 
 type Pair = { config: string | null; autoRun: string | null };
 type Props = { before: Pair; after: Pair; base: string; source: string };
+
+const icons = {
+  add: PlusOutlined,
+  remove: DeleteOutlined,
+  move: DragOutlined,
+  resize: ExpandOutlined,
+  rotate: RotateRightOutlined,
+  edit: EditOutlined,
+  identity: InfoCircleOutlined,
+};
+
+function Entry({ items, lang }: { items: Change[]; lang: string }) {
+  const first = items[0];
+  const { action, summary } = first;
+  const Icon = icons[action ?? 'edit'];
+  const compact = action === 'add' || action === 'remove' || action === 'identity';
+  const title = summary || [first.file, ...first.path].join(' › ');
+  return (
+    <section className={'ml-entry ml-entry-' + (action ?? 'edit')}>
+      <span className="ml-entry-icon">
+        <Icon />
+      </span>
+      <div>
+        <strong>{title}</strong>
+        {!compact && (
+          <div className="ml-parameters">
+            {items.map(({ field, key, from, to }, i) => {
+              const geometry = action === 'move' || action === 'resize' || action === 'rotate';
+              const format = (v?: string) =>
+                v !== undefined && geometry && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : v;
+              const tiny = from !== to && format(from) === format(to);
+              const added = lang === 'vi' ? 'Thêm mới' : lang === 'zh' ? '新增' : 'Added';
+              const removed = lang === 'vi' ? 'Đã xóa' : lang === 'zh' ? '已删除' : 'Removed';
+              return (
+                <span key={i} className="ml-log-change">
+                  <span title={key}>{field}</span>
+                  {from === undefined ? (
+                    <small>{added}</small>
+                  ) : (
+                    <del title={from}>{tiny ? from : format(from)}</del>
+                  )}
+                  <ArrowRightOutlined />
+                  {to === undefined ? (
+                    <small>{removed}</small>
+                  ) : (
+                    <ins title={to}>{tiny ? to : format(to)}</ins>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function ModelChangeLog({ before, after, base, source }: Props) {
   const { lang } = useI18n();
@@ -18,12 +84,14 @@ export default function ModelChangeLog({ before, after, base, source }: Props) {
   const text = normalize(search);
   const matches = text
     ? rows.filter((row) =>
-        normalize([row.file, ...row.path, row.field, row.key, row.from, row.to].join(' ')).includes(text),
+        normalize(
+          [row.file, ...row.path, row.summary, row.field, row.key, row.from, row.to].join(' '),
+        ).includes(text),
       )
     : rows;
   const groups = new Map<string, typeof rows>();
-  for (const row of matches.slice(0, count)) {
-    const id = JSON.stringify([row.file, ...row.path]);
+  for (const row of matches) {
+    const id = JSON.stringify([row.file, row.action, row.summary ?? row.path]);
     const group = groups.get(id);
     if (group) group.push(row);
     else groups.set(id, [row]);
@@ -43,7 +111,7 @@ export default function ModelChangeLog({ before, after, base, source }: Props) {
       )}
       <div className="ml-toolbar ml-log-bar">
         <strong>
-          {matches.length} {s('thay đổi', 'changes', '处变更')} · {base} → {source}
+          {groups.size} {s('thay đổi', 'changes', '处变更')} · {base} → {source}
         </strong>
         <Input
           allowClear
@@ -75,39 +143,10 @@ export default function ModelChangeLog({ before, after, base, source }: Props) {
         />
       ) : (
         <div className="ml-log" tabIndex={0} key={text}>
-          <div className="ml-log-grid ml-log-columns">
-            <span>{s('Thông số', 'Parameter', '参数')}</span>
-            <span>
-              {s('Trước', 'Before', '之前')} · {base}
-            </span>
-            <span aria-hidden="true" />
-            <span>
-              {s('Sau', 'After', '之后')} · {source}
-            </span>
-          </div>
-          {[...groups.entries()].map(([id, items]) => (
-            <section key={id}>
-              <div className="ml-log-path">
-                <b>{items[0].file}</b>
-                {items[0].path.map((part, i) => (
-                  <span key={i}>{part}</span>
-                ))}
-              </div>
-              {items.map(({ field, from, to, key }, i) => (
-                <div key={i} className="ml-log-grid ml-log-change">
-                  <span title={key}>{field}</span>
-                  <span>
-                    {from === undefined ? <small>{s('Thêm mới', 'Added', '新增')}</small> : <del>{from}</del>}
-                  </span>
-                  <ArrowRightOutlined />
-                  <span>
-                    {to === undefined ? <small>{s('Đã xóa', 'Removed', '已删除')}</small> : <ins>{to}</ins>}
-                  </span>
-                </div>
-              ))}
-            </section>
+          {[...groups.entries()].slice(0, count).map(([id, items]) => (
+            <Entry key={id} items={items} lang={lang} />
           ))}
-          {count < matches.length && (
+          {count < groups.size && (
             <Button block type="link" onClick={() => setCount((n) => n + 100)}>
               {s('Xem thêm', 'Show more', '查看更多')}
             </Button>
