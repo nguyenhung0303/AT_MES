@@ -31,6 +31,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { getUser } from '../../auth';
 import { compare, download, manifest, recipeFiles, request, upload } from './configApi';
 import type { Entry, Overview, Station, Version } from './configApi';
+import VisionOtp from './VisionOtp';
 import ModelLibrary from './ModelLibrary';
 import './vision-config.css';
 
@@ -49,16 +50,24 @@ export default function VisionConfigPage() {
   const { t, lang } = useI18n();
   const s = (vi: string, en: string, zh: string) => (lang === 'vi' ? vi : lang === 'zh' ? zh : en);
   const [tab, setTab] = useState('models');
+  const access = useQuery({
+    queryKey: ['vision-config', getUser()],
+    queryFn: () => request<Overview>('machines'),
+    staleTime: 30000,
+    retry: false,
+  });
+  const admin = access.data?.admin === true;
   return (
     <div className="vc-page">
       <div className="vc-heading">
         <Typography.Title level={3}>{t('menu.config')}</Typography.Title>
         <Segmented value={tab} onChange={setTab} options={[
           {value: 'models', icon: <FolderOpenOutlined />, label: s('Theo model', 'Models', '按型号')},
+          ...(admin ? [{value: 'otp', icon: <KeyOutlined />, label: 'OTP VISION'}] : []),
           {value: 'stations', icon: <DesktopOutlined />, label: s('Máy sản xuất', 'Stations', '生产设备')},
         ]} />
       </div>
-      {tab === 'models' ? <ModelLibrary /> : <StationManager />}
+      {tab === 'otp' && admin ? <VisionOtp /> : tab === 'stations' ? <StationManager /> : <ModelLibrary />}
     </div>
   );
 }
