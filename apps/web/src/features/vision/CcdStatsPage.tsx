@@ -479,18 +479,20 @@ export default function CcdStatsPage() {
 
     if (view === 'grid') {
       sheet = 'Bang theo ngay';
-      rows = sortedProducts.map((r) => {
-        const row: Record<string, string | number> = {
+      rows = sortedProducts.flatMap((r) => {
+        const rates: Record<string, string> = {
           [t('stats.product')]: displayProduct(r.product, orderedProductMappings, orderedModelOverrides),
           [t('stats.model')]: r.product,
           [t('stats.stationStatus')]: stationStatus(r.product, orderedStationMappings, orderedModelOverrides),
         };
+        const counts: Record<string, string> = {};
         gridDays.forEach((d) => {
           const c = gridData.get(r.product)?.get(d);
           const key = dayjs(d).format('DD/MM/YYYY');
-          row[key] = c?.total ? `${pct(c.pass, c.total).toFixed(2)}%\n${c.pass}/${c.total}` : '';
+          rates[key] = c?.total ? `${pct(c.pass, c.total).toFixed(2)}%` : '';
+          counts[key] = c?.total ? `${c.pass}/${c.total}` : '';
         });
-        return row;
+        return [rates, counts];
       });
     } else {
       sheet = 'Danh sach';
@@ -511,6 +513,8 @@ export default function CcdStatsPage() {
 
     const ws = XLSX.utils.json_to_sheet(rows);
     ws['!cols'] = Object.keys(rows[0]).map((k) => ({ wch: Math.max(12, k.length + 2) }));
+    // Grid exports use two Excel rows per model so the percentage can have its own bottom border.
+    const rowsPerModel = view === 'grid' ? 2 : 1;
     const merges: { s: { r: number; c: number }; e: { r: number; c: number } }[] = [];
     const mergeRepeatedColumn = (column: number, getValue: (row: (typeof sortedProducts)[number]) => string) => {
       let start = 0;
@@ -518,8 +522,10 @@ export default function CcdStatsPage() {
         let end = start + 1;
         const value = getValue(sortedProducts[start]);
         while (end < sortedProducts.length && getValue(sortedProducts[end]) === value) end++;
-        if (end - start > 1) {
-          merges.push({ s: { r: start + 1, c: column }, e: { r: end, c: column } });
+        const firstRow = start * rowsPerModel + 1;
+        const lastRow = end * rowsPerModel;
+        if (lastRow > firstRow) {
+          merges.push({ s: { r: firstRow, c: column }, e: { r: lastRow, c: column } });
         }
         start = end;
       }
@@ -530,23 +536,28 @@ export default function CcdStatsPage() {
     mergeRepeatedColumn(2, (row) =>
       stationStatus(row.product, orderedStationMappings, orderedModelOverrides),
     );
-    if (view === 'list') {
+    if (view === 'grid') {
+      mergeRepeatedColumn(1, (row) => row.product);
+    } else {
       mergeRepeatedColumn(7, (row) => (isRunning(row.product, lastMap) ? t('stats.running') : t('stats.stop')));
     }
     ws['!merges'] = merges;
     if (view === 'grid') {
       const dayColumns = Object.keys(rows[0]).length - 1;
+      const firstDayColumn = dayColumns + 1 - gridDays.length;
+      const divider = { bottom: { style: 'thin', color: { rgb: '94A3B8' } } };
       for (let col = 0; col <= dayColumns; col++) {
         for (let row = 0; row <= rows.length; row++) {
           const cell = ws[XLSX.utils.encode_cell({ r: row, c: col })];
           if (cell) {
             cell.s = {
               alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+              ...(col >= firstDayColumn && row % 2 === 1 ? { border: divider } : {}),
             };
           }
         }
       }
-      ws['!rows'] = [{ hpt: 20 }, ...rows.map(() => ({ hpt: 36 }))];
+      ws['!rows'] = [{ hpt: 20 }, ...rows.map(() => ({ hpt: 18 }))];
     }
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, sheet);
