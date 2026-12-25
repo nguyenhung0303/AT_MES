@@ -154,13 +154,13 @@ const vi = {
   'stats.viewGrid': 'Bảng 7 ngày',
    'alerts.title': 'Cảnh báo Yield dưới 85%',
    'alerts.bellLabel': 'Cảnh báo chất lượng',
-   'alerts.empty': 'Không có máy đang chạy nào có Yield dưới 85% trong ngày sản xuất hiện tại.',
+   'alerts.empty': 'Chưa ghi nhận Yield dưới 85% trong ngày sản xuất này.',
    'alerts.currentDay': 'Ngày sản xuất hiện tại',
    'alerts.loadError': 'Không tải được dữ liệu cảnh báo.',
    'alerts.toastTitle': 'Cảnh báo chất lượng mới',
    'alerts.toastBody': '{items}',
    'alerts.more': '+{count} sản phẩm khác',
-   'alerts.yield': 'Yield',
+   'alerts.yield': 'Lần gần nhất dưới 85%',
 };
 
 const en: Record<keyof typeof vi, string> = {
@@ -318,13 +318,13 @@ const en: Record<keyof typeof vi, string> = {
   'stats.lastUpdate': 'Last update',
   'alerts.title': 'Yield below 85%',
   'alerts.bellLabel': 'Quality alerts',
-  'alerts.empty': 'No running machine has a Yield below 85% in the current production day.',
+  'alerts.empty': 'No yield below 85% recorded this production day.',
   'alerts.currentDay': 'Current production day',
   'alerts.loadError': 'Unable to load alert data.',
   'alerts.toastTitle': 'New quality alert',
   'alerts.toastBody': '{items}',
   'alerts.more': '+{count} more products',
-  'alerts.yield': 'Yield',
+  'alerts.yield': 'Last reading below 85%',
 };
 
 const zh: Record<keyof typeof vi, string> = {
@@ -482,13 +482,13 @@ const zh: Record<keyof typeof vi, string> = {
   'stats.lastUpdate': '最近更新',
   'alerts.title': '良率低于 85% 的警报',
   'alerts.bellLabel': '质量警报',
-  'alerts.empty': '当前生产日内没有运行中且良率低于 85% 的设备。',
+  'alerts.empty': '本生产日尚未记录到低于 85% 的良率。',
   'alerts.currentDay': '当前生产日',
   'alerts.loadError': '无法加载警报数据。',
   'alerts.toastTitle': '新的质量警报',
   'alerts.toastBody': '{items}',
   'alerts.more': '另有 {count} 个产品',
-  'alerts.yield': '良率',
+  'alerts.yield': '最近一次低于 85%',
 };
 
 export type TKey = keyof typeof vi;

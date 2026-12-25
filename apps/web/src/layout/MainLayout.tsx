@@ -1,18 +1,19 @@
+import NotificationBell from './NotificationBell';
 import {
-  BellOutlined, DashboardOutlined, FolderOpenOutlined, GlobalOutlined, LogoutOutlined,
+  DashboardOutlined, FolderOpenOutlined, GlobalOutlined, LogoutOutlined,
   SearchOutlined, SettingOutlined, UserOutlined, ControlOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Avatar, Badge, Breadcrumb, Button, Dropdown, Empty, Layout, List, Menu, notification, Popover, Select, Space, Spin, Typography } from 'antd';
-import dayjs from 'dayjs';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Avatar, Breadcrumb, Dropdown, Empty, Layout, List, Menu, notification, Select, Space, Spin, Typography } from 'antd';
+import { collectAlerts, nextShiftDelay, productionDay, readAlerts } from '../features/vision/qualityAlerts';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clearSession, getUser, apiFetch } from '../auth';
 import { API_BASE } from '../config';
 import { LANG_LABEL, type Lang } from '../i18n/translations';
 import { useI18n } from '../i18n/useI18n';
 import { SafetyOutlined } from '@ant-design/icons'; 
-import { fetchLastUpdated, fetchStats } from '../features/vision/ccdApi';
+import { fetchStats } from '../features/vision/ccdApi';
 
 
 const { Sider, Header, Content } = Layout;
@@ -35,40 +36,40 @@ export default function MainLayout() {
     refetchInterval: 60000,
   });
   const admin = access.data === true && !access.isError;
-  const [now, setNow] = useState(() => dayjs());
+  const [workDate, setWorkDate] = useState(() => productionDay());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(dayjs()), 30000);
-    return () => window.clearInterval(timer);
+    let timer: number;
+    const update = () => {
+      window.clearTimeout(timer);
+      setWorkDate(productionDay());
+      timer = window.setTimeout(update, nextShiftDelay());
+    };
+    timer = window.setTimeout(update, nextShiftDelay());
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
   }, []);
-  const minutesToday = now.hour() * 60 + now.minute();
-  const workDate = (minutesToday < 450 ? now.subtract(1, 'day') : now).format('YYYY-MM-DD');
-  const { data: dailyStats, isLoading: loadingStats, error: statsError } = useQuery({
+  const { data: alerts, isFetching, error: statsError } = useQuery({
     queryKey: ['quality-alert-stats', workDate],
-    queryFn: () => fetchStats(workDate, workDate, undefined, 'day'),
+    initialData: () => readAlerts(workDate),
+    initialDataUpdatedAt: 0,
+    queryFn: async ({ client, queryKey }) => {
+      const stats = await fetchStats(workDate, workDate, undefined, 'day');
+      return collectAlerts(workDate, stats.byProduct, client.getQueryData(queryKey));
+    },
     refetchInterval: 30000,
   });
-  const { data: lastUpdated, isLoading: loadingLastUpdated, error: lastUpdatedError } = useQuery({
-    queryKey: ['ccd-last-updated'],
-    queryFn: fetchLastUpdated,
-    refetchInterval: 30000,
-  });
-  const alerts = useMemo(
-    () =>
-      (dailyStats?.byProduct ?? []).flatMap((row) => {
-        const last = lastUpdated?.[row.product];
-        if (!last || !row.total || now.diff(dayjs(last), 'minute') >= 60) return [];
-        const yieldRate = (row.pass / row.total) * 100;
-        if (yieldRate >= 85) return [];
-        return [{ key: `${workDate}:${row.product}`, product: row.product, pass: row.pass, total: row.total, yieldRate }];
-      }),
-    [dailyStats?.byProduct, lastUpdated, workDate, now],
-  );
   const [notificationApi, notificationContextHolder] = notification.useNotification();
-  const previousAlerts = useRef<Set<string> | null>(null);
+  const previousAlerts = useRef(new Set(alerts.map(alert => alert.key)));
+  useEffect(() => () => notificationApi.destroy(), [notificationApi, workDate]);
 
   useEffect(() => {
     const currentKeys = new Set(alerts.map((alert) => alert.key));
-    const newlyAlerted = alerts.filter((alert) => !previousAlerts.current?.has(alert.key));
+    const newlyAlerted = alerts.filter((alert) => !previousAlerts.current.has(alert.key));
     previousAlerts.current = currentKeys;
     if (!newlyAlerted.length) return;
 
@@ -117,13 +118,14 @@ export default function MainLayout() {
       : items.find((i) => i.key === selectedKey)?.label;
 
   const logout = () => { clearSession(); window.location.href = '/login'; };
-  const alertContent = statsError || lastUpdatedError ? (
+  const alertContent = !alerts.length && statsError ? (
     <Typography.Text type="danger">{t('alerts.loadError')}</Typography.Text>
-  ) : loadingStats || loadingLastUpdated ? (
+  ) : !alerts.length && isFetching ? (
     <Spin size="small" />
   ) : alerts.length ? (
     <List
       size="small"
+      style={{ maxHeight: '60vh', overflowY: 'auto' }}
       dataSource={alerts}
       renderItem={(alert) => (
         <List.Item extra={<Typography.Text type="danger">{alert.yieldRate.toFixed(2)}%</Typography.Text>}>
@@ -174,16 +176,7 @@ export default function MainLayout() {
           {notificationContextHolder}
           <Typography.Text className="mes-subtitle">{t('app.subtitle')}</Typography.Text>
           <Space size={16}>
-            <Popover
-              title={`${t('alerts.title')} - ${t('alerts.currentDay')}`}
-              content={alertContent}
-              trigger="click"
-              placement="bottomRight"
-            >
-              <Badge count={alerts.length} overflowCount={99}>
-                <Button type="text" aria-label={t('alerts.bellLabel')} icon={<BellOutlined />} />
-              </Badge>
-            </Popover>
+            <NotificationBell key={user} admin={admin} qualityCount={alerts.length}>{alertContent}</NotificationBell>
             <Select
               variant="borderless"
               value={lang}
